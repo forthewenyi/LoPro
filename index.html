@@ -4,99 +4,48 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#253e33">
-  <meta name="description" content="Review your Travis County property record, check exemptions and prepare a printable annual property tax review.">
-  <title>LoPro · Lower Property Tax</title>
-  <link rel="stylesheet" href="./styles.css?v=4">
-  <script type="module" src="./app.js?v=4"></script>
+  <meta name="description" content="Check your Travis County home against local appraisal records and see what evidence is worth reviewing.">
+  <title>LoPro · Check your property appraisal</title>
+  <link rel="stylesheet" href="./styles.css?v=5">
+  <script type="module" src="./app.js?v=5"></script>
 </head>
 <body>
-  <a class="skip-link" href="#workspace">Skip to the checkup</a>
+  <a class="skip-link" href="#workspace">Skip to property check</a>
   <header class="masthead">
     <div class="shell masthead-inner">
-      <a class="brand" href="./" aria-label="LoPro — Lower Property Tax, home"><span class="brand-icon" aria-hidden="true"><i></i></span>LoPro<span class="brand-meaning">Lower Property Tax</span></a>
-      <nav aria-label="Site navigation">
-        <span class="jurisdiction">Travis County, TX</span>
-        <a id="sources-link" href="#sources-title">County resources <span aria-hidden="true">↓</span></a>
-      </nav>
+      <a class="brand" href="./" aria-label="LoPro home"><span class="brand-icon" aria-hidden="true"><i></i></span>LoPro</a>
+      <span class="jurisdiction">Travis County, Texas</span>
     </div>
   </header>
-
-  <main id="main" class="shell">
-    <section class="intro" aria-labelledby="page-title">
-      <div class="intro-copy">
-        <h1 id="page-title">Is your home<br>appraised too high<span class="period">?</span></h1>
-        <p>Enter your address. LoPro checks county records for similar homes and shows what their appraisals mean for yours.</p>
-      </div>
-      <div class="parcel-map" aria-hidden="true">
-        <div class="plan">
-          <div class="block block-a"><i></i><i></i><i></i><i></i><i></i><i></i></div>
-          <div class="block block-b"><i></i><i></i><i></i><i></i><i></i><i></i></div>
-          <div class="block block-c"><i></i><i></i><i></i><i></i><i></i><i></i></div>
-          <div class="block block-d"><i></i><i></i><i></i><i></i><i></i><i></i></div>
-          <div class="block block-e"><i></i><i></i><i class="subject"><b></b></i><i></i><i></i><i></i></div>
-          <div class="block block-f"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+  <main class="shell" id="workspace" tabindex="-1">
+    <section id="lookup-panel" class="lookup-card" aria-labelledby="lookup-title">
+      <h1 id="lookup-title">Could I lower my property tax?</h1>
+      <p class="lead">Enter your address to compare county appraisals and check your property details and homestead exemption.</p>
+      <form id="lookup-form">
+        <label for="address">Home address, including ZIP code</label>
+        <div class="search-row">
+          <input id="address" name="address" type="text" autocomplete="street-address" required maxlength="150" placeholder="Street address, city, TX ZIP">
+          <button class="button" type="submit">Check my property <span aria-hidden="true">→</span></button>
         </div>
-        <span class="north">N</span>
-      </div>
+      </form>
+      <details class="start-options">
+        <summary>Other ways to start</summary>
+        <div class="field year-field"><label for="year">Notice year</label><input id="year" name="year" form="lookup-form" type="number" min="1900" max="2100" value="2026" required></div>
+        <div class="minor-actions"><button class="text-button" type="button" id="manual-button">Use my notice manually</button><button class="text-button" type="button" id="demo-button">See a fictional example</button></div>
+      </details>
     </section>
-
-    <div class="work-grid">
-      <div id="workspace" tabindex="-1">
-        <section id="lookup-panel" class="card lookup-card" aria-labelledby="lookup-title">
-          <div class="section-header">
-            <span class="lookup-icon" aria-hidden="true"></span>
-            <h2 id="lookup-title">Find your property</h2>
-          </div>
-          <p class="lead">Enter a Travis County street address and ZIP code. You can also paste the full address.</p>
-          <form id="lookup-form" class="lookup-form">
-            <div class="field">
-              <label for="address">Street address</label>
-              <input id="address" name="address" type="text" required maxlength="150" autocomplete="address-line1" placeholder="House number and street name">
-            </div>
-            <div class="grid-2 short-fields">
-              <div class="field">
-                <label for="zip">ZIP code</label>
-                <input id="zip" name="zip" type="text" inputmode="numeric" pattern="[0-9]{5}" maxlength="5" autocomplete="postal-code" placeholder="ZIP, if not in address">
-              </div>
-              <div class="field">
-                <label for="year">Tax year</label>
-                <input id="year" name="year" type="number" inputmode="numeric" min="1900" max="2100" value="2026" required>
-              </div>
-            </div>
-            <div class="actions lookup-actions">
-              <button type="submit" class="button">Check my address <span aria-hidden="true">→</span></button>
-              <button type="button" class="text-button" id="manual-button">Enter details manually</button>
-            </div>
-          </form>
-          <div class="sample-strip">
-            <span>Fictional walkthrough</span>
-            <button class="text-button" id="demo-button" type="button">See a sample savings estimate <span aria-hidden="true">→</span></button>
-          </div>
-        </section>
-        <div id="results"></div>
-      </div>
-
-      <aside class="review-guide" aria-labelledby="guide-title">
-        <h2 id="guide-title">Your checkup</h2>
-        <ol id="step-list" class="steps">
-          <li data-step="1" aria-current="step"><span class="step-num" aria-hidden="true">1</span><div><strong>Find your property</strong><p>Match the street address to a parcel.</p></div></li>
-          <li data-step="2"><span class="step-num" aria-hidden="true">2</span><div><strong>Review county records</strong><p>See what similar homes were appraised for.</p></div></li>
-          <li data-step="3"><span class="step-num" aria-hidden="true">3</span><div><strong>Estimate annual savings</strong><p>Compare the bill before and after a change.</p></div></li>
-          <li data-step="4"><span class="step-num" aria-hidden="true">4</span><div><strong>Get your summary</strong><p>Review projected savings and next steps.</p></div></li>
-        </ol>
-        <p class="session-note"><span class="note-icon" aria-hidden="true"></span>Your notes stay in this browser session.</p>
-      </aside>
-    </div>
-
-    <section class="sources-section" aria-labelledby="sources-title">
-      <h2 id="sources-title" tabindex="-1">County resources</h2>
-      <div id="sources" class="source-links">
-        <a href="https://traviscad.org/propertysearch" target="_blank" rel="noopener noreferrer">Property search <span aria-hidden="true">↗</span></a>
-        <a href="https://traviscad.org/homesteadexemptions" target="_blank" rel="noopener noreferrer">Homestead exemptions <span aria-hidden="true">↗</span></a>
-        <a href="https://traviscad.org/protests" target="_blank" rel="noopener noreferrer">Protests and filing <span aria-hidden="true">↗</span></a>
-      </div>
-    </section>
+    <div id="results"></div>
+    <noscript><p>Turn on JavaScript for the address check, or use the district’s <a href="https://traviscad.org/propertysearch">property search</a>.</p></noscript>
   </main>
-  <footer class="shell site-footer"><span class="footer-wordmark">LoPro</span><span>An independent tool for Travis County homeowners.</span></footer>
+  <footer class="shell site-footer">
+    <span>An independent tool for Travis County homeowners.</span>
+    <details><summary>Official sources</summary>
+      <div id="sources" class="source-links">
+        <a href="https://traviscad.org/propertysearch" target="_blank" rel="noopener noreferrer">Property search ↗</a>
+        <a href="https://traviscad.org/homesteadexemptions" target="_blank" rel="noopener noreferrer">Homestead exemptions ↗</a>
+        <a href="https://traviscad.org/protests" target="_blank" rel="noopener noreferrer">Protest instructions ↗</a>
+      </div>
+    </details>
+  </footer>
 </body>
 </html>
