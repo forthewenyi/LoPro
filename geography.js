@@ -7,7 +7,7 @@ export function feetBetween(a,b) {
   return Math.hypot((b.lon-a.lon)*Math.cos(a.lat*Math.PI/180), b.lat-a.lat)*364813;
 }
 
-function parcelShape(feature) {
+export function parcelShape(feature) {
   const a = feature?.attributes;
   const rings = feature?.geometry?.rings;
   if (!Number.isSafeInteger(a?.PROP_ID) || a.PROP_ID <= 0 || !Array.isArray(rings) || !rings.length) return null;

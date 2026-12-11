@@ -2,10 +2,12 @@ import { element, link, button, group, amount, disclosure, download } from './ui
 import { defaultYear, calendarFor } from './reminders.js';
 import { showPlan, planText } from './plan-view.js?v=3';
 import { loadLotPeers } from './lot-peers.js?v=3';
-import { loadSubdivision, landPattern, locationFinding } from './geography.js';
+import { loadSubdivision, landPattern, locationFinding } from './geography.js?v=2';
+import { loadGreenbelts, greenbeltResults, comparisonText } from './greenbelt.js';
+import { greenbeltSection } from './greenbelt-view.js';
 import { checkFlood } from './flood.js';
 import { showLocation } from './land-map.js';
-import { readAdjustment } from './land-adjustment.js';
+import { readAdjustment } from './land-adjustment.js?v=2';
 import { salesPanel, transferLeads } from './sales-view.js';
 import { readCountyRoll } from './county-roll.js';
 import * as store from './home-store.js';
@@ -203,6 +205,7 @@ async function refreshRecords(checkParcel) {
     current.checkedAt = new Date().toISOString();
     persist(data);
   }
+  current.greenbelts = null;
   current.pattern = current.adjustment = current.geography = current.flood = null;
   updateDatedEvidence();
   const row = landRecord();
@@ -215,16 +218,30 @@ async function refreshRecords(checkParcel) {
   current.lotPeers = peers;
   current.pattern = landPattern(map,row,peers);
   current.adjustment = adjustment;
+  current.loadingGreenbelts = adjustment?.name==='Greenbelt';
+  const comparison = current.loadingGreenbelts ? loadGreenbelts(row,adjustment).catch(()=>null) : null;
   current.mapping = false;
   current.checkingFlood = Boolean(map);
   updateDatedEvidence();
+  const [flood,greenbelts] = await Promise.all([overlay,comparison]);
+  if (state !== current) return;
+  current.flood = flood;
+  current.greenbelts = greenbelts;
+  if (greenbelts) greenbelts.places.set(row.id,{address:current.parcel.address});
+  current.refreshing = current.checkingFlood = current.loadingGreenbelts = false;
+  const panel = results.querySelector('.gb-review');
+  if (panel) {
+    panel.replaceWith(greenbeltSection(current,hostedDistricts));
+    const report = results.querySelector('[data-property-report]');
+    if (report) showReport(report);
+    const worksheet = results.querySelector('[data-case-worksheet]');
+    if (worksheet) displayWorksheet(worksheet);
+  }
   if (current.scrollToMap && current.stage==='record') {
-    results.querySelector('.land-review')?.scrollIntoView({block:'start',behavior:'instant'});
+    const section = current.scrollToMap==='greenbelt' ? '.gb-review, .land-review' : '.land-review';
+    results.querySelector(section)?.scrollIntoView({block:'start',behavior:'instant'});
     current.scrollToMap = false;
   }
-  current.flood = await overlay;
-  if (state !== current) return;
-  current.refreshing = current.checkingFlood = false;
   refreshStatus();
   const floodNote = results.querySelector('.flood-check p');
   if (floodNote) floodNote.textContent = current.flood?.summary || 'Map coverage is unconfirmed. Check the official map before drawing a conclusion.';
@@ -240,6 +257,7 @@ function locationSection() {
 function displayLocation(wrapper) {
   if (state.mode !== 'live') return;
   showLocation(wrapper,state);
+  if (state.adjustment?.name==='Greenbelt') wrapper.prepend(greenbeltSection(state,hostedDistricts));
   if (!state.mapping) wrapper.append(salesPanel(state));
 }
 
@@ -607,6 +625,11 @@ function showReport(target) {
   if (state.stage === 'record') {
     const actions = group(button('Prepare my case',renderSummary,'button'),
       button('Add or edit notice',renderForm));
+    if (state.greenbelts) {
+      const n = greenbeltResults(state.greenbelts).lower.length;
+      actions.append(button(n?'Map '+n+' lower greenbelt premiums ↓':'Compare greenbelt premiums ↓',
+        ()=>results.querySelector('.gb-review')?.scrollIntoView({block:'start'}),'text-button'));
+    }
     if (state.mode === 'live') actions.append(link(report.action,report.actionUrl,'support-link'));
     next.append(actions);
   }
@@ -720,6 +743,10 @@ function casePaperwork() {
   if (state.adjustment) questions.push('The 2026 roll shows a '+state.adjustment.label+
     (state.adjustment.factor>1?' premium':' reduction')+'. Does it apply for '+state.year+'? Please identify the site condition, how it was measured and the paired sales supporting that percentage.');
   else if (state.pattern?.parkId) questions.push('Please explain whether the boundary with park parcel '+state.pattern.parkId+' affects the land value and provide the supporting sales.');
+  if (state.greenbelts) {
+    const ids=greenbeltResults(state.greenbelts).lower.slice(0,3).map(p=>p.id);
+    if (ids.length) questions.push('How do the site and market conditions here differ from the 2026 Greenbelt parcels with lower percentages (TCAD '+ids.join(', ')+')?');
+  }
   if (state.mode === 'live' || i.issue === 'market') questions.push('Please include the sales considered and a reasonable number of relevant comparable sales with closing dates, prices and adjustments.');
   return {fields,missing,request:questions.join(' ')};
 }
@@ -1080,6 +1107,7 @@ function summaryText() {
     for (const p of state.lotPeers) lines.push(['Property '+p.id,p.address,'Land '+amount(p.land),'Market '+amount(p.market)].filter(Boolean).join(' · '));
   }
   if (state.adjustment) lines.push(state.adjustment.description,'Source: https://traviscad.org/publicinformation/');
+  if (state.greenbelts) lines.push(...comparisonText(state.greenbelts));
   if (state.pattern) lines.push(locationFinding(state.pattern,state.adjustment));
   if (state.flood) lines.push(state.flood.summary,state.flood.url);
   if (state.geography) {
@@ -1259,8 +1287,9 @@ updateSeason();
 
 // Resolve a public ID with county GIS. Fragments are excluded from the HTTP request.
 // Visiting a link never opts the visitor into local persistence.
-const linkedId = /^#property=([1-9]\d{0,11})(?:&view=map)?$/.exec(location.hash)?.[1];
-let openMap = Boolean(linkedId && location.hash.endsWith('&view=map'));
+const propertyLink = /^#property=([1-9]\d{0,11})(?:&view=(map|greenbelt))?$/.exec(location.hash);
+const linkedId = propertyLink?.[1];
+let openMap = propertyLink?.[2];
 if (linkedId) {
   history.replaceState(null,'',location.pathname+location.search);
   address.value = linkedId;

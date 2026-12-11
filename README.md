@@ -69,6 +69,22 @@ python3 scripts/import_land_adjustments.py /path/to/special.zip /tmp/lopro-2026/
 cmp data/land-adjustments-2026.json /tmp/land-adjustments-2026.json
 ```
 
+### Countywide greenbelt comparison
+
+For a home with a verified positive Greenbelt factor, LoPro automatically searches the 8,992 eligible December 2026 single-adjustment records in [the countywide comparison index](data/greenbelt-2026.json). The default view compares lots with the same valuation method, area within 15%, and estimated land value before the premium within 20%. Divide the recorded land value by the recorded multiplier to estimate that base. Similar homes also need living area within 15% and construction year within 10 years. If no lower-premium home passes, the page starts with similar lots. These are screening choices. Confirm access, views, site conditions, classification, neighborhood and date before using a property in a protest.
+
+Choose a radius or require a matching building class, then select a premium or a group on the map. Results are ordered by approximate straight-line distance between parcel centers. Counts include equal and higher rates for perspective. The neighborhood figure separately covers all other indexed Greenbelt properties in the subject’s TCAD appraisal neighborhood. Compare the dollar values too. A parcel with a smaller percentage can still have a higher land value.
+
+The county map uses local [2025 Census TIGER/Line](https://www.census.gov/geographies/mapping-files/time-series/geo/tiger-line-file.html) context. The browser requests street labels and outlines from Travis County GIS by public ID in batches of up to 40. Selecting a group also requests adjacent lot outlines by map extent. If GIS is unreachable after lookup, comparisons can still use the bundled centers and property IDs. The CSV includes all the filtered lower premiums and the subject, with street labels when available. The printable view shows the selection and nearest examples by rate. The copied summary and draft evidence request use the default search. Estimates hold the subject’s base fixed, change only its premium and assume any land reduction carries fully through to market value. This illustration never sets a filing value.
+
+To rebuild the dated bundle, use the December 2026 fixed-width ZIP, the matching CSV and the checked special-export index from the steps above. Current county geometries can change with later GIS revisions. These maps use public records without any MLS subscription. The automatic search runs on lookup and refresh. It does not fetch a new annual special export on its own.
+
+```sh
+python3 scripts/build_greenbelt.py "$ROLL" /tmp/lopro-2026/parcel_evidence.csv /tmp/greenbelt-2026.json
+```
+
+The separate [map context builder](scripts/build_map_context.py) documents its build-only dependencies and pinned Census archives. The checked-in site needs no map service credentials.
+
 ### Verified sales
 
 The public roll supplies deed dates and instrument references. Verified sale prices require a separate source. An instrument number can lead to a recorded deed in the county clerk’s search. A dated closing statement, an authorized sold-comparable report, or a case-specific TCAD evidence packet can establish a usable sale price and date when documented. After filing a protest, an owner can access TCAD’s evidence in the district portal with the credentials on the notice. Confirm the price, date, property and sale terms before comparing it with a January 1 appraisal. [Travis County deed records](https://travis.tx.publicsearch.us/) · [TCAD evidence packet FAQ](https://traviscad.org/faqs) · [Official portal instructions](https://traviscad.org/wp-content/uploads/Review-TCADs-Evidence.pdf)

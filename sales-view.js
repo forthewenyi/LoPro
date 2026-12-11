@@ -1,5 +1,5 @@
 import { amount, button, download, element, link } from './ui.js?v=2';
-import { recentDeeds } from './geography.js';
+import { recentDeeds } from './geography.js?v=2';
 import { filterSales, parseSales } from './sale-comps.js';
 import { normalizedAddress, addressAlternatives } from './parcel.js?v=6';
 import { parseAddressInput } from './address-input.js';

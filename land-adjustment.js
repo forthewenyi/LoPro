@@ -31,6 +31,7 @@ export async function readAdjustment(row, peers=[]) {
   const index = await result.json();
   const home = adjustmentFor(row,index);
   if (!home) return null;
+  if (home.name === 'Greenbelt') home.index = index;
   home.peers = new Map();
   for (const peer of peers) {
     const info = adjustmentFor({...row,id:peer.id,landValue:peer.land},index);

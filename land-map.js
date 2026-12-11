@@ -1,5 +1,5 @@
 import { amount, element, link } from './ui.js?v=2';
-import { locationFinding } from './geography.js';
+import { locationFinding } from './geography.js?v=2';
 
 const countyLayer = 'https://gis.traviscountytx.gov/server1/rest/services/Boundaries_and_Jurisdictions/TCAD/MapServer/0';
 const sourcePage = 'https://traviscad.org/publicinformation/';
