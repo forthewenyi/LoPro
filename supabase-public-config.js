@@ -1,7 +1,5 @@
-// Optional for a hosted deployment. Copy the project URL and publishable key
-// from your Supabase project's Connect panel after applying sources.sql.
-// Visitors can read this file. Use only an sb_publishable_ key here.
+// Browser configuration for the read-only public data on LoPro.
 export const supabasePublicConfig = {
-  projectUrl: "",
-  publishableKey: "",
+  projectUrl: "https://bomeydojvcczthvyoecd.supabase.co",
+  publishableKey: "sb_publishable_uwv2FGKNqOc4tDyfJ-QGVg_jswg7S5C",
 };
