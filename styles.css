@@ -31,6 +31,7 @@ button { cursor: pointer; }
 .masthead { border-bottom: 1px solid #cdd4c6; background: var(--paper); }
 .masthead-inner { display: flex; justify-content: space-between; align-items: center; gap: 1.25rem; height: 72px; }
 .brand { display: inline-flex; align-items: center; gap: .63rem; text-decoration: none; font: 700 32px/.95 var(--serif); letter-spacing: -.075em; color: var(--forest-dark); }
+.brand-meaning { max-width: 8em; border-left: 1px solid #bdc8b8; padding-left: .75em; font: 600 .77rem/1.2 var(--sans); letter-spacing: 0; }
 .brand-icon { width: 32px; height: 32px; background: var(--forest); position: relative; border-radius: 7px; display: inline-grid; place-items: center; overflow: hidden; }
 .brand-icon i { width: 16px; height: 13px; border: 1.5px solid #f5f7e9; border-top: none; border-radius: 1px; position: relative; top: 3px; }
 .brand-icon i::before { content: ""; width: 10px; height: 10px; border: solid #f5f7e9; border-width: 1.5px 1.5px 0 0; transform: rotate(-45deg); position: absolute; top: -5.5px; left: 1.5px; }
@@ -142,6 +143,12 @@ button:disabled { opacity: .6; cursor: wait; }
 .savings-comparison { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; border-top: 1px solid #c1d0b8; padding-top: 13px; margin: 16px 0 0; }
 #results .savings-comparison dd { font-size: 1.28rem; margin: 0; }
 .savings-pending { font-family: var(--serif); font-size: 1.7rem; color: var(--forest); line-height: 1.25; }
+.quick-context { margin: 0; color: var(--forest-dark); font-size: .9rem; font-weight: 650; }
+.quick-estimate .percent-field { max-width: 20rem; }
+.quick-estimate .percent-field input { max-width: 7rem; }
+.quick-note { margin: 12px 0; font-size: .9rem; }
+#results .quick-estimate details { background: var(--white); }
+#results .quick-estimate details .grid-2 { margin-bottom: 12px; }
 .unit-row { border-top: 1px solid var(--rule); padding-top: 10px; margin-block: 10px; }
 .sources-section { margin-top: 32px; padding: 23px 0; border-top: 1px solid var(--rule); }
 .sources-section h2 { font-size: 24px; margin-bottom: .6em; }

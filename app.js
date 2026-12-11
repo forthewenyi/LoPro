@@ -1,4 +1,7 @@
-import { searchParcels, findComparables } from './parcel.js';
+import { searchParcels, findComparables } from './parcel.js?v=3';
+import { parseAddressInput } from './address-input.js';
+import { previewSavings } from './savings-preview.js';
+import { resolveDistrictRates, districtRateSource } from './tax-districts.js';
 import { assessReview, estimateTaxSavings } from './review.js';
 import { loadSources } from './sources.js';
 import { austinRateRows, buildAustinScenario, rateSource } from './austin-rates.js?v=2';
@@ -151,6 +154,7 @@ function startParcel(parcel, mode, taxYear) {
     mode, year: taxYear, parcel, foundAt: new Date(), leads: mode === 'demo' ? demoNeighbors : [],
     leadStatus: mode === 'live' ? 'loading' : 'done', inputs: newInput(taxYear, mode === 'demo'),
     statement: null, stage: 'record', savings: newScenario(taxYear, mode === 'demo'),
+    preview: initialPreview(parcel, taxYear),
   };
   renderRecord();
   if (mode !== 'live') return;
@@ -168,8 +172,9 @@ function startParcel(parcel, mode, taxYear) {
 
 function startManual() {
   if (!year.reportValidity()) return;
+  const typed = parseAddressInput(address.value, zip.value);
   startParcel({
-    id:'', address: address.value.trim() || 'Homeowner-entered property', zip:zip.value.trim(),
+    id:'', address: typed.address || 'Homeowner-entered property', zip:typed.conflict ? '' : typed.zip,
     subdivision:'', acres:null, improvementYear:null, marketValue:null, appraisedValue:null,
   }, 'manual', Number(year.value));
 }
@@ -180,6 +185,9 @@ function manualActions() {
 
 async function search(event) {
   event.preventDefault();
+  const typed = parseAddressInput(address.value,zip.value);
+  zip.setCustomValidity(typed.conflict ? 'The two ZIP codes differ. Check the address and ZIP code.' :
+    !typed.zip ? 'Enter the ZIP code here or include it in the address.' : '');
   if (!lookup.reportValidity()) return;
   reset();
   const ticket = generation;
@@ -187,11 +195,16 @@ async function search(event) {
   results.setAttribute('aria-busy', 'true');
   results.replaceChildren(message('Searching county records…', 'Matching the street address and ZIP with the Travis County parcel service.'));
   try {
-    const parcels = await searchParcels(address.value.trim(),zip.value.trim());
+    const parcels = await searchParcels(typed.address,typed.zip);
     if (ticket !== generation) return;
     results.removeAttribute('aria-busy');
     if (!parcels.length) {
       results.replaceChildren(message('No matching property found', 'Check the house number, street direction and ZIP, or use the property ID on your notice.'), manualActions());
+      return;
+    }
+    if (parcels.length === 1 && (!/\b(?:UNIT|APT|STE|BLDG)\b|#/i.test(parcels[0].address) ||
+        /\b(?:UNIT|APT|STE|BLDG|SUITE|APARTMENT|BUILDING)\b|#/i.test(typed.address))) {
+      startParcel(parcels[0], 'live', taxYear);
       return;
     }
     markStep(2);
@@ -281,19 +294,27 @@ function renderRecord() {
   state.stage = 'record';
   markStep(2);
   const card = element('section', '', 'card');
-  card.append(identity(), savingsPanel(state.savings),
-    group(button('Review annual savings',renderForm,'button'),button('Change property',backToLookup)));
+  card.append(identity(), recordSavings(true),
+    group(button(state.mode === 'demo' ? 'Review annual savings' : 'Refine estimate with my tax statement',renderForm,'button'),
+      button('Change property',backToLookup)));
   if (state.mode === 'manual') {
     card.append(message('Manual review', 'Enter the year and the values exactly as they appear on your dated appraisal notice. This property has no confirmed county match.'));
   } else {
     card.append(element('h3', 'County snapshot'), element('p', state.mode === 'demo' ?
       'Fictional numbers for a walkthrough. This example uses a 2026 notice.' :
       'Retrieved ' + dateLabel(state.foundAt) + '. The parcel service does not identify the appraisal year.', 'muted'),
-      metrics([['Market value', amount(state.parcel.marketValue)], ['Appraised value', amount(state.parcel.appraisedValue)]]));
+      metrics(state.mode === 'demo' ?
+        [['Market value', amount(state.parcel.marketValue)], ['Appraised value', amount(state.parcel.appraisedValue)]] :
+        [['Market value', amount(state.parcel.marketValue)], ['Assessed value before exemptions', amount(state.parcel.assessedValue)]]));
     const facts = [acreageLabel(state.parcel),
       state.parcel.improvementYear != null && 'First improvement ' + state.parcel.improvementYear].filter(Boolean);
     if (facts.length) card.append(element('p', facts.join(' · '), 'muted'));
     if (state.mode === 'live') card.append(link('Open district property record ↗', state.parcel.recordUrl || countySearch));
+  }
+  if (state.mode === 'live') {
+    card.append(sectionTitle('What could lower your bill?',
+      'Start with your notice. Check the living area against your floor plan, verify your homestead exemption and compare similar homes below. Use a documented difference to choose the value to test.'),
+      link('Check homestead eligibility ↗',countyExemptions));
   }
   card.append(leadSection());
   results.replaceChildren(card);
@@ -333,10 +354,136 @@ function newScenario(referenceYear, sample) {
   };
 }
 
+function initialPreview(parcel, taxYear) {
+  const coverage = resolveDistrictRates(parcel.entityCodes || []);
+  const districts = coverage.districts;
+  // Every lookup is inside Travis County. Without a verified district list,
+  // show only the county component and identify that scope beside the amount.
+  const rateRows = districts.length ? districts : austinRateRows().filter(row => row.name === 'Travis County');
+  const useReference = taxYear >= 2026;
+  return {
+    marketValue: parcel.marketValue > 0 ? parcel.marketValue : null,
+    appraisedValue: parcel.marketValue > 0 && Number.isFinite(parcel.assessedValue) ? parcel.assessedValue : null,
+    reductionPercent: 5,
+    ratePer100: useReference ? Number(rateRows.reduce((sum,row) => sum + row.ratePer100,0).toFixed(6)) : null,
+    rateRows, complete: coverage.complete, unknownCodes: coverage.unknownCodes, customRate: false,
+    valueSource: parcel.id ? 'county' : 'manual',
+    exemptRecord: /^EX(?:$|-)/i.test(parcel.landCode || '') || /\b(?:TOTALLY|FULLY) EXEMPT\b/i.test(parcel.landType || ''),
+  };
+}
+
+function calculatePreview(q) {
+  if (q.exemptRecord && q.valueSource === 'county') {
+    return {available:false, reason:'The county classifies this parcel as exempt. Check its tax statement before modeling a reduction.'};
+  }
+  return previewSavings(q);
+}
+
+function previewRateLabel(q) {
+  if (q.customRate) return 'Your statement rate';
+  if (!q.complete && q.rateRows.length === 1 && q.rateRows[0].name === 'Travis County') return 'Travis County portion only';
+  return q.complete ? 'Matched taxing units' : 'Matched taxing units only';
+}
+
+function previewDescription(q, estimate) {
+  if (!estimate.available) return estimate.reason;
+  if (q.appraisedValue === 0) return 'The assessed value is already $0. A lower market value alone would leave this estimate at $0.';
+  if (estimate.appraisedReduction === 0 && estimate.thresholdReduction > 0) {
+    return 'The market value would have to fall below ' + amount(q.appraisedValue) +
+      ' before this change could lower your assessed value.';
+  }
+  return 'At ' + q.reductionPercent + '% lower, market value would be ' + amount(estimate.proposedMarket) +
+    '. The assessed value would fall by ' + amount(estimate.appraisedReduction) + '.';
+}
+
+function whatIfPanel(editable) {
+  const q = state.preview;
+  const area = element('section','','savings-panel quick-estimate');
+  const title = element('h3','Estimated annual tax savings');
+  const headline = element('div');
+  headline.setAttribute('aria-live','polite');
+  const update = () => {
+    const estimate = calculatePreview(q);
+    const scope = previewRateLabel(q) + (q.customRate || q.ratePer100 === null ? '' : ' · 2026 rates');
+    const context = element('p','If market value were ' + (q.reductionPercent ?? '…') + '% lower · ' + scope,'quick-context');
+    const needed = q.exemptRecord && q.valueSource === 'county' ? 'Check the parcel exemption' :
+      q.marketValue === null || q.appraisedValue === null ? 'Enter the values from your notice' :
+      q.ratePer100 === null ? 'Enter your statement rate' : 'Check your inputs';
+    headline.replaceChildren(context,
+      element('p',estimate.available ? amount(estimate.savings) : needed,estimate.available ? 'savings-number' : 'savings-pending'),
+      element('p',previewDescription(q, estimate)));
+  };
+  area.append(title,headline);
+  const assumptions = element('p','This what-if assumes the full assessed-value change is taxable. Exemptions and tax ceilings can reduce the savings.','muted quick-note');
+  if (editable) {
+    const reduction = control('Try a market value reduction (%)','previewReduction','number',q.reductionPercent,
+      {min:0,max:100,step:'any',inputmode:'decimal'});
+    reduction.classList.add('percent-field');
+    const input = reduction.querySelector('input');
+    input.addEventListener('input',() => {
+      q.reductionPercent = Number.isFinite(input.valueAsNumber) ? input.valueAsNumber : null;
+      update();
+    });
+    area.append(reduction);
+  }
+  area.append(assumptions);
+  const details = element('details');
+  details.append(element('summary',editable ? 'Check values and tax rate' : 'Values and tax rate'));
+  const provenance = element('p');
+  const showSource = () => {
+    provenance.textContent = q.valueSource === 'county' ?
+      'Values come from the county snapshot, which has no appraisal year. Check them against your dated notice.' :
+      q.valueSource === 'notice' ? 'Values come from the dated notice you entered for ' + state.year + '.' :
+      'Use the market value and assessed value before exemptions from the same notice.';
+  };
+  showSource();
+  details.append(provenance);
+  if (editable) {
+    const fields = element('div','','grid-2');
+    const addField = (label, key, name, step) => {
+      const field = control(label,name,'number',q[key],{min:0,step,inputmode:'decimal'});
+      const input = field.querySelector('input');
+      input.addEventListener('input',() => {
+        q[key] = Number.isFinite(input.valueAsNumber) ? input.valueAsNumber : null;
+        if (key === 'ratePer100') q.customRate = true;
+        else { q.valueSource = 'manual'; showSource(); }
+        update();
+      });
+      fields.append(field);
+    };
+    addField('Market value ($)','marketValue','previewMarket','0.01');
+    addField('Assessed value before exemptions ($)','appraisedValue','previewAssessed','0.01');
+    addField('Tax rate per $100','ratePer100','previewRate','any');
+    details.append(fields);
+    details.open = !calculatePreview(q).available;
+  } else {
+    details.open = true;
+    details.append(element('p','Market value ' + amount(q.marketValue) + ' · Assessed value ' + amount(q.appraisedValue) +
+      ' · Tax rate ' + (q.ratePer100 ?? 'unknown') + ' per $100.'));
+  }
+  if (state.year >= 2026) {
+    const names = q.rateRows.map(row => row.name).join(', ');
+    details.append(element('p','2026 rate reference: ' + names + '.' +
+      (q.unknownCodes.length ? ' Additional parcel codes without a modeled rate: ' + q.unknownCodes.join(', ') + '.' : '') +
+      (!q.complete ? ' Use the combined rate from your statement to include all your taxing units.' : '') +
+      ' Check the effective rate year when projecting a future bill.'),link('Official tax rates ↗',districtRateSource));
+  } else {
+    details.append(element('p','Use the combined rate on your ' + state.year + ' statement. The built-in rate table is for 2026.'));
+  }
+  area.append(details);
+  update();
+  return area;
+}
+
+function recordSavings(editable) {
+  if (state.mode === 'demo' || estimateTaxSavings(state.savings).available) return savingsPanel(state.savings);
+  return whatIfPanel(editable);
+}
+
 function savingsPanel(scenario) {
   const estimate = estimateTaxSavings(scenario);
   const area = element('section', '', 'savings-panel');
-  area.append(element('h3', 'Estimated annual tax savings'));
+  area.append(element('h3', state.mode === 'demo' ? 'Estimated annual tax savings' : 'Statement-based annual tax savings'));
   if (estimate.available) {
     area.append(element('p', amount(estimate.savings), 'savings-number'));
     const comparison = element('dl', '', 'savings-comparison');
@@ -505,7 +652,16 @@ function renderForm() {
     if (['noticeCapped','noticeMarket','requestedValue','homestead','ownerOccupies'].includes(event.target.name))
       scenario.dispatchEvent(new Event('notice-input-changed'));
   });
-  form.append(identity(), scenario, sectionTitle('Annual appraisal review', 'Use the notice or statement for ' + state.year + '. Leave figures blank if you cannot verify them.'));
+  form.append(identity());
+  if (state.mode !== 'demo' && !estimateTaxSavings(state.savings).available) {
+    const q = state.preview;
+    const preview = calculatePreview(q);
+    if (preview.available) {
+      form.append(element('p','Your ' + q.reductionPercent + '% what-if: ' + amount(preview.savings) +
+        ' per year before exemptions and tax ceilings (' + previewRateLabel(q) + '). Refine it below with your statement.','muted'));
+    }
+  }
+  form.append(scenario, sectionTitle('Annual appraisal review', 'Use the notice or statement for ' + state.year + '. Leave figures blank if you cannot verify them.'));
   form.append(
     control('Homestead exemption on your dated record','homestead','select',inputs.homestead,{choices:homesteadOptions}),
     tick('I own this home and occupy it as my primary residence.','ownerOccupies',inputs.ownerOccupies),
@@ -529,11 +685,19 @@ function renderForm() {
   submit.type = 'submit';
   form.append(group(submit,button('Back to property', () => { captureInputs(); renderRecord(); })));
   function captureInputs() {
+    const previous = state.inputs;
     state.inputs = {
       year:state.year,homestead:form.elements.homestead.value,ownerOccupies:form.elements.ownerOccupies.checked,
       noticeMarket:numberFrom(form,'noticeMarket'),noticeCapped:numberFrom(form,'noticeCapped'),requestedValue:numberFrom(form,'requestedValue'),
       issue:form.elements.issue.value,evidence:form.elements.evidence.value.trim(),deadline:form.elements.deadline.value,
     };
+    const current = state.inputs;
+    if (state.mode !== 'demo' && current.noticeMarket != null && current.noticeCapped != null &&
+        (current.noticeMarket !== previous.noticeMarket || current.noticeCapped !== previous.noticeCapped)) {
+      state.preview.marketValue = current.noticeMarket;
+      state.preview.appraisedValue = current.noticeCapped;
+      state.preview.valueSource = 'notice';
+    }
     const nextStatement = assessReview(state.inputs).statement;
     if (state.generatedStatement !== nextStatement) state.statement = null;
     state.generatedStatement = nextStatement;
@@ -553,10 +717,20 @@ function summaryText() {
   const lines = [
     'LoPro annual property tax review · ' + state.year, state.parcel.address,
     state.mode === 'demo' ? 'FICTIONAL EXAMPLE' : state.mode === 'manual' ? 'Homeowner-entered property' : 'County property ID ' + state.parcel.id,
-    'Upcoming annual tax savings: ' + (estimate.available ? amount(estimate.savings) : 'Estimate pending'),
-    estimate.annualLabel, estimate.reason,
   ];
-  if (estimate.available) lines.push('Baseline annual tax: '+amount(estimate.baseline),'After the change: '+amount(estimate.scenario));
+  if (estimate.available || state.mode === 'demo') {
+    lines.push('Statement-based annual tax savings: ' + (estimate.available ? amount(estimate.savings) : 'Estimate pending'),
+      estimate.annualLabel, estimate.reason);
+    if (estimate.available) lines.push('Baseline annual tax: '+amount(estimate.baseline),'After the change: '+amount(estimate.scenario));
+  } else {
+    const q = state.preview;
+    const preview = calculatePreview(q);
+    lines.push('What-if annual savings: ' + (preview.available ? amount(preview.savings) : 'More information needed'),
+      'Modeled market-value reduction: ' + (q.reductionPercent ?? 'unknown') + '%. ' + previewRateLabel(q) +
+      ' at ' + (q.ratePer100 ?? 'unknown') + ' per $100' + (q.customRate || q.ratePer100 == null ? '.' : ' (2026 rates).'),
+      'Market value ' + amount(q.marketValue) + ' and assessed value ' + amount(q.appraisedValue) + '.',
+      previewDescription(q,preview),'Assumes the full assessed-value change is taxable. Exemptions and ceilings can reduce the savings.');
+  }
   lines.push(findings.action,findings.reason,findings.nextStep,findings.impact);
   lines.push('Review-year notice market value: '+amount(state.inputs.noticeMarket),
     'Review-year net appraised value: '+amount(state.inputs.noticeCapped));
@@ -598,7 +772,7 @@ function renderSummary() {
   markStep(4);
   const findings = assessReview(state.inputs);
   const section = element('section','','card print-summary');
-  section.append(identity(),savingsPanel(state.savings),heading('Annual review summary','Prepared ' + dateLabel(new Date()) + ' for tax year ' + state.year + '.'));
+  section.append(identity(),recordSavings(false),heading('Annual review summary','Prepared ' + dateLabel(new Date()) + ' for tax year ' + state.year + '.'));
   const decision = element('section','','notice');
   decision.append(element('h3',findings.action),element('p',findings.reason),
     element('p',findings.nextStep),element('p',findings.impact,'muted'));
@@ -654,7 +828,7 @@ function renderSummary() {
 
 year.value = String(new Date().getFullYear());
 lookup.addEventListener('submit',search);
-lookup.addEventListener('input',reset);
+lookup.addEventListener('input',() => { zip.setCustomValidity(''); reset(); });
 document.querySelector('#demo-button').addEventListener('click', () => startParcel(demoHome,'demo',2026));
 document.querySelector('#manual-button').addEventListener('click',startManual);
 markStep(1);

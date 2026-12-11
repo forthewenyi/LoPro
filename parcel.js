@@ -1,9 +1,11 @@
+import { parseEntityCodes } from './tax-districts.js';
+
 const queryUrl = 'https://gis.traviscountytx.gov/server1/rest/services/Boundaries_and_Jurisdictions/TCAD/MapServer/0/query';
 const districtSearch = 'https://traviscad.org/propertysearch';
 const fields = [
   'PROP_ID', 'situs_address', 'situs_num', 'situs_street_prefx', 'situs_street',
   'situs_street_suffix', 'situs_zip', 'abs_subdv_cd', 'sub_dec', 'land_state_cd',
-  'land_type_desc', 'tcad_acres', 'GIS_acres', 'legal_acre', 'F1year_imprv', 'market_value', 'appraised_val', 'hyperlink',
+  'land_type_desc', 'tcad_acres', 'GIS_acres', 'legal_acre', 'F1year_imprv', 'market_value', 'appraised_val', 'assessed_val', 'entities', 'hyperlink',
 ];
 const abbreviations = {
   NORTH:'N', SOUTH:'S', EAST:'E', WEST:'W', NORTHEAST:'NE', NORTHWEST:'NW', SOUTHEAST:'SE', SOUTHWEST:'SW',
@@ -27,7 +29,8 @@ const streetTypes = new Set(['ST','AVE','RD','DR','LN','BLVD','CT','CIR','TER','
 
 function withoutPostalCode(value, zip) {
   const words = clean(value).split(/\s+/);
-  if (/^\d{5}(?:-\d{4})?$/.test(words.at(-1)) && words.at(-1).slice(0,5) === zip) words.pop();
+  const unitMarker = /^(?:#|APT|APARTMENT|UNIT|SUITE|STE|BLDG|BUILDING)\.?$/i.test(words.at(-2) || '');
+  if (!unitMarker && /^\d{5}(?:-\d{4})?$/.test(words.at(-1)) && words.at(-1).slice(0,5) === zip) words.pop();
   return words.join(' ');
 }
 
@@ -116,6 +119,7 @@ function fromAttributes(row) {
     subdivision:clean(row.sub_dec), subdivisionCode:clean(row.abs_subdv_cd),
     ...lotAcreage(row), improvementYear:improvement >= 1600 && improvement <= new Date().getFullYear() + 1 ? improvement : null,
     marketValue:numeric(row.market_value), appraisedValue:numeric(row.appraised_val), recordUrl:officialRecord(row.hyperlink),
+    assessedValue:numeric(row.assessed_val), entityCodes:parseEntityCodes(row.entities),
     landCode:clean(row.land_state_cd).toUpperCase(), landType:clean(row.land_type_desc).toUpperCase(),
   };
 }

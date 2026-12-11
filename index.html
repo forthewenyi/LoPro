@@ -5,15 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#253e33">
   <meta name="description" content="Review your Travis County property record, check exemptions and prepare a printable annual property tax review.">
-  <title>Annual property tax checkup · LoPro</title>
-  <link rel="stylesheet" href="./styles.css">
-  <script type="module" src="./app.js"></script>
+  <title>LoPro · Lower Property Tax</title>
+  <link rel="stylesheet" href="./styles.css?v=3">
+  <script type="module" src="./app.js?v=3"></script>
 </head>
 <body>
   <a class="skip-link" href="#workspace">Skip to the checkup</a>
   <header class="masthead">
     <div class="shell masthead-inner">
-      <a class="brand" href="./" aria-label="LoPro home"><span class="brand-icon" aria-hidden="true"><i></i></span>LoPro</a>
+      <a class="brand" href="./" aria-label="LoPro — Lower Property Tax, home"><span class="brand-icon" aria-hidden="true"><i></i></span>LoPro<span class="brand-meaning">Lower Property Tax</span></a>
       <nav aria-label="Site navigation">
         <span class="jurisdiction">Travis County, TX</span>
         <a id="sources-link" href="#sources-title">County resources <span aria-hidden="true">↓</span></a>
@@ -25,7 +25,7 @@
     <section class="intro" aria-labelledby="page-title">
       <div class="intro-copy">
         <h1 id="page-title">Annual property<br>tax checkup<span class="period">.</span></h1>
-        <p>Check your county record and exemptions, then estimate how a change could affect your next annual tax bill.</p>
+        <p>Find your home and see how much a lower appraisal could change your annual tax bill.</p>
       </div>
       <div class="parcel-map" aria-hidden="true">
         <div class="plan">
@@ -47,7 +47,7 @@
             <span class="lookup-icon" aria-hidden="true"></span>
             <h2 id="lookup-title">Find your property</h2>
           </div>
-          <p class="lead">Enter the property address as it appears on your county record.</p>
+          <p class="lead">Enter a Travis County street address and ZIP code. You can also paste the full address.</p>
           <form id="lookup-form" class="lookup-form">
             <div class="field">
               <label for="address">Street address</label>
@@ -56,7 +56,7 @@
             <div class="grid-2 short-fields">
               <div class="field">
                 <label for="zip">ZIP code</label>
-                <input id="zip" name="zip" type="text" inputmode="numeric" pattern="[0-9]{5}" maxlength="5" required autocomplete="postal-code" placeholder="5-digit ZIP">
+                <input id="zip" name="zip" type="text" inputmode="numeric" pattern="[0-9]{5}" maxlength="5" autocomplete="postal-code" placeholder="ZIP, if not in address">
               </div>
               <div class="field">
                 <label for="year">Tax year</label>
