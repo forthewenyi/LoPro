@@ -1,0 +1,11 @@
+{
+  "name": "lopro",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "setup:supabase": "sh scripts/setup-supabase.sh"
+  },
+  "devDependencies": {
+    "supabase": "3.6.0"
+  }
+}
