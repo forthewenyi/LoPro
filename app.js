@@ -1,11 +1,11 @@
-import { element, link, button, group, amount, disclosure, download } from './ui.js';
+import { element, link, button, group, amount, disclosure, download } from './ui.js?v=2';
 import { defaultYear, calendarFor } from './reminders.js';
-import { showPlan, planText } from './plan-view.js';
-import { loadLotPeers } from './lot-peers.js';
+import { showPlan, planText } from './plan-view.js?v=2';
+import { loadLotPeers } from './lot-peers.js?v=2';
 import { readCountyRoll } from './county-roll.js';
 import * as store from './home-store.js';
-import { homeTools, evidenceFiles } from './home-view.js';
-import { searchParcels } from './parcel.js?v=4';
+import { homeTools, evidenceFiles } from './home-view.js?v=2';
+import { searchParcels, findParcelById } from './parcel.js?v=5';
 import { parseAddressInput } from './address-input.js';
 import { assessReview, estimateTaxSavings } from './review.js';
 import { loadSources } from './sources.js';
@@ -257,23 +257,24 @@ function manualActions() {
 async function search(event) {
   event.preventDefault();
   const typed = parseAddressInput(address.value);
-  address.setCustomValidity(typed.zip ? '' : 'Include the five-digit ZIP code in your home address.');
+  const propertyId = /^[1-9]\d{0,11}$/.test(address.value.trim()) ? address.value.trim() : '';
+  address.setCustomValidity(propertyId || typed.zip ? '' : 'Include the five-digit ZIP code or enter your numeric property ID.');
   if (!lookup.reportValidity()) return;
   reset();
   const ticket = generation;
   const taxYear = Number(year.value);
   document.querySelector('.season').hidden = true;
   results.setAttribute('aria-busy', 'true');
-  results.replaceChildren(message('Searching county records…', 'Matching the street address and ZIP with the Travis County parcel service.'));
+  results.replaceChildren(message('Searching county records…', 'Checking the Travis County parcel service.'));
   try {
-    const parcels = await searchParcels(typed.address,typed.zip);
+    const parcels = propertyId ? [await findParcelById(propertyId)].filter(Boolean) : await searchParcels(typed.address,typed.zip);
     if (ticket !== generation) return;
     results.removeAttribute('aria-busy');
     if (!parcels.length) {
       results.replaceChildren(message('No matching property found', 'Check the house number, street direction and ZIP, or use the property ID on your notice.'), manualActions());
       return;
     }
-    if (parcels.length === 1 && (!/\b(?:UNIT|APT|STE|BLDG)\b|#/i.test(parcels[0].address) ||
+    if (parcels.length === 1 && (propertyId || !/\b(?:UNIT|APT|STE|BLDG)\b|#/i.test(parcels[0].address) ||
         /\b(?:UNIT|APT|STE|BLDG|SUITE|APARTMENT|BUILDING)\b|#/i.test(typed.address))) {
       startParcel(parcels[0], 'live', taxYear);
       return;
@@ -1158,7 +1159,6 @@ year.addEventListener('input',reset);
 document.querySelector('#demo-button').addEventListener('click', () => startParcel(demoHome,'demo',defaultReviewYear));
 document.querySelector('#manual-button').addEventListener('click',startManual);
 markStep(1);
-offerSavedHome(true);
 
 loadSources().then(sources => {
   const container = document.querySelector('#sources');
@@ -1195,3 +1195,14 @@ document.querySelector('#calendar').addEventListener('click',()=>{
 });
 year.addEventListener('input',updateSeason);
 updateSeason();
+
+// Resolve a public ID with county GIS. Fragments are excluded from the HTTP request.
+// Visiting a link never opts the visitor into local persistence.
+const linkedId = /^#property=([1-9]\d{0,11})$/.exec(location.hash)?.[1];
+if (linkedId) {
+  history.replaceState(null,'',location.pathname+location.search);
+  address.value = linkedId;
+  lookup.requestSubmit();
+} else {
+  offerSavedHome(true);
+}

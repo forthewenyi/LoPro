@@ -427,3 +427,8 @@ main.shell { max-width:1000px; padding-block: clamp(38px,5.8vh,76px) 48px; }
   .model-details > p { margin:6px 0; }
   #results .dated-evidence { padding:10px; }
 }
+@media screen {
+  .home-header h1:focus { outline:none; }
+  a.external::after { content:""; display:inline-block; width:.8em; height:.8em; margin-left:.32em;
+    background:currentColor; clip-path:polygon(12% 78%,71% 19%,31% 19%,31% 6%,94% 6%,94% 69%,81% 69%,81% 29%,22% 88%); }
+}

@@ -1,5 +1,5 @@
 import { supabasePublicConfig } from './supabase-public-config.js';
-import { peerAddresses } from './parcel.js?v=4';
+import { peerAddresses } from './parcel.js?v=5';
 
 // Only display a complete cohort. A list of just the cheaper parcels would
 // give a misleading impression of the evidence.

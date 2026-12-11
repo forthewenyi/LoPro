@@ -9,7 +9,8 @@ export function element(tag, text = '', className = '') {
 }
 
 export function link(label, url, className = '') {
-  const node = element('a', label, className);
+  const node = element('a', label.replace(/ ↗$/, ''), className);
+  if (label.endsWith(' ↗')) node.classList.add('external');
   try {
     const parsed = new URL(url);
     if (parsed.protocol !== 'https:') return element('span', label);

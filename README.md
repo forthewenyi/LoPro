@@ -2,7 +2,7 @@
 
 [Open the live property tax checkup](https://wenyichen.work/LoPro/)
 
-Enter a Travis County street address and ZIP in **Check my property**. If several parcels match, select the ID on the notice. The review shows potential annual savings, a filing date and the next thing to check. From October through December it defaults to the following year in Austin. Change **Notice year** to review another year.
+Enter a Travis County street address and ZIP or the numeric property ID from your notice in **Check my property**. If several parcels match, select the ID on the notice. The review shows potential annual savings, a filing date and the next thing to check. From October through December it defaults to the following year in Austin. Change **Notice year** to review another year.
 
 - **How we estimated this** shows before and after values, source year, rates and assumptions. Try a different dollar reduction without changing the filing worksheet. **Add or edit notice** accepts the actual proposed market value, net appraised value before exemptions, delivery and filing dates, evidence notes and any tax ceiling.
 - **Download calendar reminders** creates a one-year calendar file for the property condition date, appraisal notice, preparation, filing check and deadline. Import the file into your calendar. Replace the reminders if your notice changes the dates. Dates without a notice are planning estimates under ordinary Texas protest rules. No email or push service is connected.

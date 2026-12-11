@@ -37,3 +37,20 @@ test('looks up a five-digit unit without confusing it with the ZIP or the before
   assert.deepEqual(match.entityCodes,['03','01']);
   assert.match(match.address,/UNIT 78701$/);
 });
+
+test('a notice ID can only open a single matching public parcel', async t => {
+  const { findParcelById } = await import('../parcel.js');
+  const parcel = {attributes:{PROP_ID:101,situs_address:'101 EXAMPLE ST',situs_zip:'78701'}};
+  let features = [parcel];
+  const service = t.mock.method(globalThis,'fetch',async url=>{
+    assert.equal(new URL(url).searchParams.get('where'),'PROP_ID = 101');
+    return Response.json({features});
+  });
+  for (const invalid of ['0','101#invalid','101 OR 1=1','99999999999999']) assert.equal(await findParcelById(invalid),null);
+  assert.equal(service.mock.callCount(),0);
+  assert.equal((await findParcelById('101')).address,'101 EXAMPLE ST');
+  features = [parcel,parcel];
+  assert.equal(await findParcelById('101'),null);
+  features = [{attributes:{...parcel.attributes,PROP_ID:102}}];
+  assert.equal(await findParcelById('101'),null);
+});

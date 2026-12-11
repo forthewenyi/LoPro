@@ -1,4 +1,4 @@
-import { button, element, link, amount, download } from './ui.js';
+import { button, element, link, amount, download } from './ui.js?v=2';
 import { buildProtestTimeline } from './protest-timeline.js?v=2';
 import { calendarFor } from './reminders.js';
 import { modelAnnualSavings } from './annual-plan.js';

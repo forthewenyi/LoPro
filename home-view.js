@@ -1,4 +1,4 @@
-import { button, download, element } from './ui.js';
+import { button, download, element } from './ui.js?v=2';
 import * as store from './home-store.js';
 
 const privacy = 'Only on this browser. Anyone with access to this browser or site storage may see your draft and files. Use a trusted device and keep originals. Clearing site data removes your copies.';

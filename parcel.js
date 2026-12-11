@@ -190,3 +190,11 @@ export async function peerAddresses(ids) {
   const rows = await fetchRows('PROP_ID IN ('+ids.join(',')+')', 100);
   return new Map(rows.map(fromAttributes).map(p => [p.id, p.address.replace(/\b(PATH|RD|DR|LN|ST|CT|CV|WAY) \1$/i,'$1')]));
 }
+
+export async function findParcelById(id) {
+  if (!/^[1-9]\d{0,11}$/.test(id)) return null;
+  const rows = await fetchRows('PROP_ID = '+id, 10);
+  if (rows.length !== 1 || clean(rows[0].PROP_ID) !== id) return null;
+  const parcel = fromAttributes(rows[0]);
+  return parcel.address && /^\d{5}/.test(parcel.zip) ? parcel : null;
+}
