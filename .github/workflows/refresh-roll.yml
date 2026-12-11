@@ -1,0 +1,34 @@
+name: Refresh Travis County evidence
+
+on:
+  schedule:
+    - cron: '23 12 * * 2'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: refresh-travis-roll
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    if: github.ref == 'refs/heads/main' && github.repository == 'forthewenyi/LoPro'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      ENABLED: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY != '' }}
+    steps:
+      - if: env.ENABLED != 'true'
+        run: echo "Refresh is off. See docs/roll-refresh.md to enable it."
+      - if: env.ENABLED == 'true'
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - if: env.ENABLED == 'true'
+        run: python3 -B -m unittest discover -s test -p 'test_*.py'
+      - if: env.ENABLED == 'true'
+        env:
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: python3 -B scripts/refresh_roll.py --publish
