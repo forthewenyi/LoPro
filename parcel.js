@@ -21,6 +21,33 @@ function normalizedAddress(raw) {
     .replace(/#/g, ' UNIT ').trim().split(/\s+/).map(word => abbreviations[word] || word).join(' ');
 }
 
+const directions = new Set(['N','S','E','W','NE','NW','SE','SW']);
+const streetTypes = new Set(['ST','AVE','RD','DR','LN','BLVD','CT','CIR','TER','PL','WAY','PKWY','HWY','TRL','SQ','LOOP',
+  'ALY','BEND','BND','COVE','CV','CROSSING','XING','EXPY','PASS','PATH','PT','RUN','SPUR','TRCE','VW']);
+
+function withoutPostalCode(value, zip) {
+  const words = clean(value).split(/\s+/);
+  if (/^\d{5}(?:-\d{4})?$/.test(words.at(-1)) && words.at(-1).slice(0,5) === zip) words.pop();
+  return words.join(' ');
+}
+
+function addressAlternatives(address) {
+  const words = address.split(' ');
+  const house = words.shift();
+  const unitIndex = words.findIndex(word => word === 'UNIT' || word === 'BLDG');
+  const unit = unitIndex === -1 ? [] : words.splice(unitIndex);
+  const candidates = [address];
+  // Some county streets carry a directional prefix where the mailing address uses a suffix.
+  // Reorder only an unambiguous direction on a street without a conventional designator.
+  if (words.length > 1 && !words.some(word => streetTypes.has(word)) &&
+      words.filter(word => directions.has(word)).length === 1) {
+    if (directions.has(words[0])) words.push(words.shift());
+    else if (directions.has(words.at(-1))) words.unshift(words.pop());
+    candidates.push([house, ...words, ...unit].join(' '));
+  }
+  return candidates;
+}
+
 function numeric(value) {
   if (value == null || clean(value) === '') return null;
   const number = Number(value);
@@ -74,7 +101,7 @@ function fromAttributes(row) {
   const street = [row.situs_num, row.situs_street_prefx, row.situs_street, row.situs_street_suffix].map(clean).filter(Boolean).join(' ');
   const improvement = numeric(row.F1year_imprv);
   return {
-    id:clean(row.PROP_ID), address:clean(row.situs_address) || street, zip:clean(row.situs_zip),
+    id:clean(row.PROP_ID), address:withoutPostalCode(row.situs_address, clean(row.situs_zip).slice(0,5)) || street, zip:clean(row.situs_zip),
     subdivision:clean(row.sub_dec), subdivisionCode:clean(row.abs_subdv_cd),
     acres:numeric(row.tcad_acres), improvementYear:improvement >= 1600 && improvement <= new Date().getFullYear() + 1 ? improvement : null,
     marketValue:numeric(row.market_value), appraisedValue:numeric(row.appraised_val), recordUrl:officialRecord(row.hyperlink),
@@ -82,24 +109,28 @@ function fromAttributes(row) {
   };
 }
 
-function matchesAddress(row, requested, zip) {
-  const countyAddress = normalizedAddress(row.situs_address);
+function matchesAddress(row, alternatives, zip) {
+  const countyAddress = normalizedAddress(withoutPostalCode(row.situs_address, zip));
   const structured = normalizedAddress([row.situs_num, row.situs_street_prefx, row.situs_street, row.situs_street_suffix].map(clean).filter(Boolean).join(' '));
   if (clean(row.situs_zip).slice(0,5) !== zip) return false;
-  if (countyAddress === requested || countyAddress.startsWith(requested + ' UNIT ')) return true;
-  // Only the full situs address can establish a specific unit. The structured fields omit units.
-  return !requested.includes(' UNIT ') && structured === requested;
+  return alternatives.some(requested => {
+    if (countyAddress === requested) return true;
+    // Only the full situs address can establish a specific unit. The structured fields omit units.
+    return !/ (?:UNIT|BLDG) /.test(requested) && (structured === requested ||
+      countyAddress.startsWith(requested + ' UNIT ') || countyAddress.startsWith(requested + ' BLDG '));
+  });
 }
 
 export async function searchParcels(address, zipCode) {
-  const requested = normalizedAddress(address);
   const zip = clean(zipCode);
+  const requested = normalizedAddress(withoutPostalCode(address, zip));
   const house = /^([0-9]+[A-Z]?(?:-[0-9A-Z]+)?)\s+\S/.exec(requested);
   if (!house || requested.length > 150 || !/^\d{5}$/.test(zip)) return [];
   const rows = await fetchRows('situs_num = ' + sqlString(house[1]) + ' AND situs_zip LIKE ' + sqlString(zip + '%'), 250);
+  const alternatives = addressAlternatives(requested);
   const parcels = new Map();
   for (const row of rows) {
-    if (!matchesAddress(row, requested, zip) || !clean(row.PROP_ID)) continue;
+    if (!matchesAddress(row, alternatives, zip) || !clean(row.PROP_ID)) continue;
     const parcel = fromAttributes(row);
     parcels.set(parcel.id, parcel);
   }
