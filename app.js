@@ -154,10 +154,22 @@ function startParcel(parcel, mode, taxYear) {
     mode, year: taxYear, parcel, foundAt: new Date(), leads: mode === 'demo' ? demoNeighbors : [],
     leadStatus: mode === 'live' ? 'loading' : 'done', inputs: newInput(taxYear, mode === 'demo'),
     statement: null, stage: 'record', savings: newScenario(taxYear, mode === 'demo'),
-    preview: initialPreview(parcel, taxYear),
+    preview: initialPreview(parcel, taxYear), datedEvidence: {status:'loading'},
   };
   renderRecord();
   if (mode !== 'live') return;
+  import('./dated-evidence.js').then(module => module.readDatedEvidence(parcel)).then(data => {
+    if (ticket !== generation) return;
+    const isMatched = data?.status === 'verified' && String(data.subject?.id) === String(parcel.id) && Number.isInteger(Number(data.year));
+    state.datedEvidence = isMatched ? data : {
+      status:'unavailable', reason:data?.status === 'unavailable' ? data.reason : '',
+    };
+    updateDatedEvidence();
+  }).catch(() => {
+    if (ticket !== generation) return;
+    state.datedEvidence = {status:'unavailable'};
+    updateDatedEvidence();
+  });
   findComparables(parcel).then(leads => {
     if (ticket !== generation) return;
     state.leads = leads;
@@ -290,11 +302,131 @@ function leadSection() {
   return block;
 }
 
+function areaLabel(value) {
+  return Number.isFinite(value) && value > 0 ? acreageNumber.format(value) + ' sq ft' : 'Unavailable';
+}
+
+function datedRecords(evidence) {
+  return Array.isArray(evidence.comparables) ? evidence.comparables : [];
+}
+
+function comparisonFinding(evidence) {
+  const records = datedRecords(evidence);
+  if (!records.length) return 'An appraised-value range needs verified comparison records.';
+  const values = records.map(record => record.appraised).filter(value => Number.isFinite(value) && value > 0);
+  if (!values.length) return 'The matched records have no usable appraised values to compare.';
+  const low = Math.min(...values);
+  const high = Math.max(...values);
+  const own = evidence.subject.appraised;
+  const pos = own > high ? 'above' : own < low ? 'below' : 'within';
+  let description = values.length === 1 ? 'One comparable has an appraised value of ' + amount(low) + '.' :
+    values.length + ' comparable homes have appraised values ' + (low === high ? 'of ' + amount(low) : 'from ' + amount(low) + ' to ' + amount(high)) + '.';
+  if (values.length > 1 && Number.isFinite(own) && own > 0) {
+    description += ' Your ' + evidence.year + ' appraised value falls ' + pos + ' that observed range.';
+  }
+  return description;
+}
+
+function sameLotCheck(evidence) {
+  const subject = evidence.subject;
+  const knownLandValue = record => Number.isFinite(record.landValue) && record.landValue >= 0;
+  if (!Number.isFinite(subject.lotSqFt) || subject.lotSqFt <= 0 || !knownLandValue(subject)) return null;
+  const matches = datedRecords(evidence).filter(home => home.lotSqFt === subject.lotSqFt && knownLandValue(home));
+  if (!matches.length) return null;
+  return {
+    own: 'The county values your ' + areaLabel(subject.lotSqFt) + ' lot at ' + amount(subject.landValue) +
+      '. These matched homes have the same recorded lot size.',
+    comparisons: matches.map(home => {
+      const delta = home.landValue - subject.landValue;
+      const difference = delta === 0 ? 'equal to yours' : amount(Math.abs(delta)) + (delta > 0 ? ' higher than yours' : ' lower than yours');
+      return (home.address || 'Property ' + home.id) + ' · ' + amount(home.landValue) + ' land value, ' + difference + '.';
+    }),
+    next: 'Check the county land records for site differences such as frontage, slope, access and condition before proposing any reduction.',
+  };
+}
+
+function upcomingNoticeText(evidence) {
+  const targetYear = Math.max(Number(evidence.year) + 1, state.year);
+  if (state.inputs.year === targetYear && state.inputs.noticeMarket != null) {
+    return 'Your entered ' + targetYear + ' notice gives a proposed market value of ' + amount(state.inputs.noticeMarket) +
+      '. A supportable protest value still needs evidence for that year and adjustments for material differences.';
+  }
+  return 'The ' + evidence.year + ' figures give you a baseline. A supportable ' + targetYear +
+    ' protest value needs the proposed value on your ' + targetYear + ' notice and evidence for that year.';
+}
+
+function showDatedEvidence(target) {
+  const evidence = state.datedEvidence;
+  target.replaceChildren();
+  if (evidence.status !== 'verified') {
+    const loading = evidence.status === 'loading';
+    target.append(element('h3','Dated appraisal evidence'),element('p',loading ?
+      'Checking dated appraisal records for this parcel and similar homes…' :
+      (evidence.reason || 'A dated appraisal record could not be verified for this parcel.') + ' Confirm your tax year and values on the official property record.', 'muted'));
+    if (!loading) target.append(link('Find the dated county record ↗',state.parcel.recordUrl || countySearch));
+    return;
+  }
+  const subject = evidence.subject;
+  const records = datedRecords(evidence);
+  target.append(element('h3',evidence.year + ' appraisal comparison'),
+    element('p','Matched to county property ID ' + subject.id + '. Source figures are for tax year ' + evidence.year + '.', 'muted'),
+    metrics([['Living area',areaLabel(subject.area)],['Year built',subject.yearBuilt || 'Unavailable'],
+      ['Market value',amount(subject.market)],['Appraised value',amount(subject.appraised)]]));
+  const details = [subject.classCode && 'Class ' + subject.classCode,subject.neighborhood && 'Neighborhood ' + subject.neighborhood].filter(Boolean);
+  if (details.length) target.append(element('p',details.join(' · '), 'muted'));
+  target.append(element('p','The roll’s appraised value is before caps and exemptions. Your statement lists the taxable value for each taxing unit.', 'muted'));
+  target.append(element('h4','What the similar homes show'));
+  if (evidence.reason) target.append(element('p',evidence.reason,'muted'));
+  target.append(element('p',comparisonFinding(evidence),'evidence-finding'));
+  if (records.length) {
+    target.append(element('p','These properties have the same county class and neighborhood, living area within 15% and construction year within ten years. Condition and other differences still need review. These figures are county appraisals.', 'muted'));
+    const table = element('table','','evidence-table');
+    table.setAttribute('aria-label',evidence.year+' matched appraisal records');
+    const headers = ['Property','Living area','Market value','Appraised value'];
+    const hr = table.createTHead().insertRow();
+    for (const label of headers) { const th = element('th',label); th.scope='col'; hr.append(th); }
+    const body = table.createTBody();
+    for (const record of records) {
+      const row = body.insertRow();
+      const property = row.insertCell();
+      property.dataset.label = headers[0];
+      property.append(element('strong',record.address || 'Property '+record.id),
+        element('small',['ID '+record.id,record.yearBuilt && 'Built '+record.yearBuilt].filter(Boolean).join(' · ')));
+      const values = [areaLabel(record.area),amount(record.market),amount(record.appraised)];
+      values.forEach((value,i) => { const cell=row.insertCell(); cell.dataset.label=headers[i+1]; cell.textContent=value; });
+    }
+    target.append(table);
+  }
+  const lotCheck = sameLotCheck(evidence);
+  if (lotCheck) {
+    const list = element('ul');
+    for (const finding of lotCheck.comparisons) list.append(element('li',finding));
+    target.append(element('h4','Land values on equal-size lots'),element('p',lotCheck.own),list,element('p',lotCheck.next,'muted'));
+  }
+  target.append(element('p',upcomingNoticeText(evidence),'evidence-next'));
+  if (evidence.sourceUrl) target.append(link((evidence.sourceLabel || 'Official dated appraisal source')+' ↗', evidence.sourceUrl));
+}
+
+function datedSection() {
+  const block = element('section','','dated-evidence');
+  block.dataset.datedEvidence = '';
+  block.setAttribute('aria-live','polite');
+  showDatedEvidence(block);
+  return block;
+}
+
+function updateDatedEvidence() {
+  const current = results.querySelector('[data-dated-evidence]');
+  if (current) showDatedEvidence(current);
+}
+
 function renderRecord() {
   state.stage = 'record';
   markStep(2);
   const card = element('section', '', 'card');
-  card.append(identity(), recordSavings(true),
+  card.append(identity());
+  if (state.mode === 'live') card.append(datedSection());
+  card.append(recordSavings(true),
     group(button(state.mode === 'demo' ? 'Review annual savings' : 'Refine estimate with my tax statement',renderForm,'button'),
       button('Change property',backToLookup)));
   if (state.mode === 'manual') {
@@ -399,7 +531,7 @@ function previewDescription(q, estimate) {
 function whatIfPanel(editable) {
   const q = state.preview;
   const area = element('section','','savings-panel quick-estimate');
-  const title = element('h3','Estimated annual tax savings');
+  const title = element('h3','What-if annual tax savings');
   const headline = element('div');
   headline.setAttribute('aria-live','polite');
   const update = () => {
@@ -477,7 +609,12 @@ function whatIfPanel(editable) {
 
 function recordSavings(editable) {
   if (state.mode === 'demo' || estimateTaxSavings(state.savings).available) return savingsPanel(state.savings);
-  return whatIfPanel(editable);
+  if (state.mode !== 'live') return whatIfPanel(editable);
+  const disclosure = element('details','','what-if-disclosure');
+  disclosure.append(element('summary','Explore a hypothetical tax change'),whatIfPanel(editable));
+  if (editable) disclosure.addEventListener('toggle',() => { if (disclosure.open && disclosure.isConnected && state) state.preview.whatIfUsed = true; });
+  else if (!state.preview.whatIfUsed) disclosure.classList.add('no-print');
+  return disclosure;
 }
 
 function savingsPanel(scenario) {
@@ -653,7 +790,8 @@ function renderForm() {
       scenario.dispatchEvent(new Event('notice-input-changed'));
   });
   form.append(identity());
-  if (state.mode !== 'demo' && !estimateTaxSavings(state.savings).available) {
+  if (state.mode === 'live') form.append(datedSection());
+  if (state.mode !== 'demo' && (state.mode !== 'live' || state.preview.whatIfUsed) && !estimateTaxSavings(state.savings).available) {
     const q = state.preview;
     const preview = calculatePreview(q);
     if (preview.available) {
@@ -718,11 +856,23 @@ function summaryText() {
     'LoPro annual property tax review · ' + state.year, state.parcel.address,
     state.mode === 'demo' ? 'FICTIONAL EXAMPLE' : state.mode === 'manual' ? 'Homeowner-entered property' : 'County property ID ' + state.parcel.id,
   ];
+  if (state.mode === 'live') {
+    const dated = state.datedEvidence;
+    if (dated.status === 'verified') {
+      const record = dated.subject;
+      lines.push(dated.year+' dated appraisal: '+areaLabel(record.area)+', market '+amount(record.market)+', appraised '+amount(record.appraised)+'.',
+        dated.reason, comparisonFinding(dated), upcomingNoticeText(dated));
+      for (const comp of datedRecords(dated)) lines.push([comp.address,'ID '+comp.id,areaLabel(comp.area),'Market '+amount(comp.market),'Appraised '+amount(comp.appraised)].join(' · '));
+      const lotCheck = sameLotCheck(dated);
+      if (lotCheck) lines.push('Land values on equal-size lots',lotCheck.own,...lotCheck.comparisons,lotCheck.next);
+      if (dated.sourceUrl) lines.push('Dated appraisal source: '+dated.sourceUrl);
+    } else lines.push('Dated appraisal evidence: '+(dated.status === 'loading' ? 'Lookup in progress' : 'Unavailable')+'.');
+  }
   if (estimate.available || state.mode === 'demo') {
     lines.push('Statement-based annual tax savings: ' + (estimate.available ? amount(estimate.savings) : 'Estimate pending'),
       estimate.annualLabel, estimate.reason);
     if (estimate.available) lines.push('Baseline annual tax: '+amount(estimate.baseline),'After the change: '+amount(estimate.scenario));
-  } else {
+  } else if (state.mode !== 'live' || state.preview.whatIfUsed) {
     const q = state.preview;
     const preview = calculatePreview(q);
     lines.push('What-if annual savings: ' + (preview.available ? amount(preview.savings) : 'More information needed'),
@@ -772,7 +922,9 @@ function renderSummary() {
   markStep(4);
   const findings = assessReview(state.inputs);
   const section = element('section','','card print-summary');
-  section.append(identity(),recordSavings(false),heading('Annual review summary','Prepared ' + dateLabel(new Date()) + ' for tax year ' + state.year + '.'));
+  section.append(identity(),heading('Annual review summary','Prepared ' + dateLabel(new Date()) + ' for tax year ' + state.year + '.'));
+  if (state.mode === 'live') section.append(datedSection());
+  section.append(recordSavings(false));
   const decision = element('section','','notice');
   decision.append(element('h3',findings.action),element('p',findings.reason),
     element('p',findings.nextStep),element('p',findings.impact,'muted'));
@@ -790,7 +942,7 @@ function renderSummary() {
   facts.append(metrics([['Notice market value',amount(state.inputs.noticeMarket)],['Net appraised value',amount(state.inputs.noticeCapped)]]),
     element('p','Homestead exemption: ' + homesteadOptions.find(([k]) => k === state.inputs.homestead)[1]));
   if (acreageLabel(state.parcel)) facts.append(element('p',acreageLabel(state.parcel)));
-  if (state.inputs.requestedValue != null) facts.append(element('p','Homeowner’s supported value: '+amount(state.inputs.requestedValue)));
+  if (state.inputs.requestedValue != null) facts.append(element('p','Value entered by homeowner: '+amount(state.inputs.requestedValue)));
   if (state.inputs.deadline) facts.append(element('p','Deadline from your notice: '+state.inputs.deadline));
   if (state.inputs.evidence) facts.append(element('h4','Homeowner’s evidence'),element('p',state.inputs.evidence));
   section.append(facts,evidenceChecklist(state.inputs.issue),leadSection());

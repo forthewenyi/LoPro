@@ -4,7 +4,7 @@
 
 LoPro helps Travis County homeowners check whether an exemption or an evidence-supported change to their appraisal could lower an upcoming annual property tax bill.
 
-Paste a Travis County address with its ZIP. A single address match opens a savings preview. Multiple matches let you choose the property ID on your notice. The preview models a 5% reduction in market value, which you can change. For a more precise projection, enter your dated tax statement and the proposed taxable values for each district. You can edit and print the review for your records.
+Paste a Travis County address with its ZIP. A single address match starts a lookup in the dated county roll and opens a property comparison. Multiple matches let you choose the property ID on your notice. The optional what-if calculator models an editable 5% reduction in market value. For a more precise projection, enter your dated tax statement and the proposed taxable values for each district. You can edit and print the review for your records.
 
 ## Run the website
 
@@ -15,6 +15,22 @@ npm run dev
 ```
 
 Open <http://localhost:3000>. Search details and private evidence notes stay in the current session. A live address search sends parcel search terms to the public Travis County GIS service. Only the fictional sample belongs in screenshots, public demos and test fixtures.
+
+## Evidence gathered from an address
+
+LoPro matches your address to a parcel and checks its ID against the Travis Central Appraisal District’s December 2026 supplemental roll. For covered single-family homes it displays the recorded living area, year built, market value and appraised value, plus up to three physically similar homes. It compares the recorded appraised values and explains where yours sits. When matched properties have equal recorded lot sizes, it also compares their land values. A difference warrants checking the lots, improvements and condition before using it to request a lower value.
+
+The public Supabase Storage bucket `county-evidence` serves the dated reference records under `2026/`. Each request retrieves a group of county records by numeric file name. The browser joins the subject and its comparable IDs. The public reference files contain selected county property facts. Homeowner notes, uploaded documents and user cases are outside this dataset.
+
+The 2026 figures establish a historical comparison for an upcoming notice. The website distinguishes an excluded or missing property, a temporarily unavailable dataset, and a qualifying property with no usable comparisons. The optional savings calculator shows how a possible change would affect the bill. A dollar claim for 2027 still needs the proposed value and supporting evidence for that tax year.
+
+To reproduce this release, download the **2026 Supplemental Appraisal Roll Export** (supplement 337) from TCAD. Run the importer against the original ZIP and a fresh output directory. Upload the 256 resulting JSON files into the public reference bucket’s `2026` folder. Keep the original ZIP out of the site, bucket and repository. Only the project's administrators need upload permission.
+
+```sh
+python3 scripts/import_appraisal_roll.py /path/to/official-supplement-337.zip /tmp/lopro-reference-2026
+```
+
+[TCAD official appraisal exports](https://traviscad.org/publicinformation)
 
 ## How to read the savings estimate
 
