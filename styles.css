@@ -19,7 +19,7 @@
 html { scroll-behavior: smooth; }
 body { margin: 0; line-height: 1.55; }
 button, input, select, textarea { font: inherit; }
-button, a, input, select, textarea, summary { -webkit-tap-highlight-color: transparent; }
+button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
 a { color: var(--forest); text-underline-offset: .2em; text-decoration-thickness: 1px; overflow-wrap: anywhere; }
 a:hover { color: #10271c; }
 button { cursor: pointer; }
@@ -135,20 +135,11 @@ button:disabled { opacity: .6; cursor: wait; }
 #results th { font-size: .8rem; background: var(--tint); }
 #results dt { font-size: .83rem; color: var(--muted); }
 #results dd { margin: 1px 0 9px; font-weight: 650; }
-#results details { border: 1px solid var(--rule); border-radius: 6px; padding: 9px 13px; margin-block: 10px; }
-#results summary { cursor: pointer; color: var(--forest); font-weight: 650; }
-#results details[open] summary { margin-bottom: 10px; }
 .savings-panel { padding: 22px; border: 1px solid #a6b69c; border-radius: 8px; background: #e8efdf; margin-block: 18px; }
 .savings-number { color: var(--forest-dark); font: 550 clamp(2.3rem, 6vw, 4.1rem)/1 var(--serif); letter-spacing: -.06em; display: block; margin-block: 8px; }
 .savings-comparison { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; border-top: 1px solid #c1d0b8; padding-top: 13px; margin: 16px 0 0; }
 #results .savings-comparison dd { font-size: 1.28rem; margin: 0; }
 .savings-pending { font-family: var(--serif); font-size: 1.7rem; color: var(--forest); line-height: 1.25; }
-.quick-context { margin: 0; color: var(--forest-dark); font-size: .9rem; font-weight: 650; }
-.quick-estimate .percent-field { max-width: 20rem; }
-.quick-estimate .percent-field input { max-width: 7rem; }
-.quick-note { margin: 12px 0; font-size: .9rem; }
-#results .quick-estimate details { background: var(--white); }
-#results .quick-estimate details .grid-2 { margin-bottom: 12px; }
 .unit-row { border-top: 1px solid var(--rule); padding-top: 10px; margin-block: 10px; }
 .sources-section { margin-top: 32px; padding: 23px 0; border-top: 1px solid var(--rule); }
 .sources-section h2 { font-size: 24px; margin-bottom: .6em; }
@@ -255,7 +246,6 @@ button:disabled { opacity: .6; cursor: wait; }
 #results .evidence-finding { font-weight: 600; }
 #results .evidence-next { margin: 18px 0 8px; }
 #results .evidence-table small { display: block; color: var(--muted); }
-#results .what-if-disclosure .savings-panel { margin-block: 8px; }
 @media screen and (max-width: 600px) {
   #results .dated-evidence { padding: 15px; }
   #results .evidence-table :is(tbody,tr,td) { display: block; }
