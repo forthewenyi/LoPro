@@ -3,9 +3,11 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "setup:supabase": "sh scripts/setup-supabase.sh"
+    "setup:supabase": "sh scripts/setup-supabase.sh",
+    "dev": "python3 -m http.server 3000 --bind 127.0.0.1"
   },
   "devDependencies": {
     "supabase": "3.6.0"
-  }
+  },
+  "type": "module"
 }

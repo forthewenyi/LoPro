@@ -1,0 +1,138 @@
+const queryUrl = 'https://gis.traviscountytx.gov/server1/rest/services/Boundaries_and_Jurisdictions/TCAD/MapServer/0/query';
+const districtSearch = 'https://traviscad.org/propertysearch';
+const fields = [
+  'PROP_ID', 'situs_address', 'situs_num', 'situs_street_prefx', 'situs_street',
+  'situs_street_suffix', 'situs_zip', 'abs_subdv_cd', 'sub_dec', 'land_state_cd',
+  'land_type_desc', 'tcad_acres', 'F1year_imprv', 'market_value', 'appraised_val', 'hyperlink',
+];
+const abbreviations = {
+  NORTH:'N', SOUTH:'S', EAST:'E', WEST:'W', NORTHEAST:'NE', NORTHWEST:'NW', SOUTHEAST:'SE', SOUTHWEST:'SW',
+  STREET:'ST', AVENUE:'AVE', ROAD:'RD', DRIVE:'DR', LANE:'LN', BOULEVARD:'BLVD', COURT:'CT', CIRCLE:'CIR',
+  TERRACE:'TER', PLACE:'PL', WAY:'WAY', PARKWAY:'PKWY', HIGHWAY:'HWY', TRAIL:'TRL', SQUARE:'SQ', LOOP:'LOOP',
+  APARTMENT:'UNIT', APT:'UNIT', SUITE:'UNIT', STE:'UNIT', BUILDING:'BLDG',
+};
+
+function clean(value) {
+  return value == null ? '' : String(value).trim();
+}
+
+function normalizedAddress(raw) {
+  return clean(raw).toUpperCase().replace(/[.']/g, '').replace(/[,]/g, ' ')
+    .replace(/#/g, ' UNIT ').trim().split(/\s+/).map(word => abbreviations[word] || word).join(' ');
+}
+
+function numeric(value) {
+  if (value == null || clean(value) === '') return null;
+  const number = Number(value);
+  return Number.isFinite(number) && number >= 0 ? number : null;
+}
+
+function sqlString(value) {
+  return "'" + value.replace(/'/g, "''") + "'";
+}
+
+async function fetchRows(where, pageSize) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 12000);
+  const rows = [];
+  try {
+    let offset = 0;
+    while (true) {
+      const params = new URLSearchParams({
+        where, outFields:fields.join(','), returnGeometry:'false', f:'json',
+        orderByFields:'OBJECTID ASC', resultRecordCount:String(pageSize), resultOffset:String(offset),
+      });
+      const response = await fetch(queryUrl + '?' + params, {
+        signal: controller.signal, credentials:'omit', referrerPolicy:'no-referrer',
+      });
+      if (!response.ok) throw new Error('County service is unavailable.');
+      const data = await response.json();
+      if (data.error || !Array.isArray(data.features)) throw new Error('County response is unavailable.');
+      rows.push(...data.features.map(feature => feature.attributes).filter(Boolean));
+      if (!data.exceededTransferLimit || data.features.length === 0) return rows;
+      offset += data.features.length;
+    }
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+function officialRecord(raw) {
+  try {
+    const url = new URL(raw);
+    const allowed = ['traviscad.org', 'traviscadonline.org', 'travis.prodigycad.com', 'stage.travis.prodigycad.com'];
+    if (['http:', 'https:'].includes(url.protocol) && !url.username && !url.password &&
+        allowed.some(host => url.hostname === host || url.hostname.endsWith('.' + host))) {
+      url.protocol = 'https:';
+      return url.href;
+    }
+  } catch { /* Some county parcels do not have an individual record link. */ }
+  return districtSearch;
+}
+
+function fromAttributes(row) {
+  const street = [row.situs_num, row.situs_street_prefx, row.situs_street, row.situs_street_suffix].map(clean).filter(Boolean).join(' ');
+  const improvement = numeric(row.F1year_imprv);
+  return {
+    id:clean(row.PROP_ID), address:clean(row.situs_address) || street, zip:clean(row.situs_zip),
+    subdivision:clean(row.sub_dec), subdivisionCode:clean(row.abs_subdv_cd),
+    acres:numeric(row.tcad_acres), improvementYear:improvement >= 1600 && improvement <= new Date().getFullYear() + 1 ? improvement : null,
+    marketValue:numeric(row.market_value), appraisedValue:numeric(row.appraised_val), recordUrl:officialRecord(row.hyperlink),
+    landCode:clean(row.land_state_cd).toUpperCase(), landType:clean(row.land_type_desc).toUpperCase(),
+  };
+}
+
+function matchesAddress(row, requested, zip) {
+  const countyAddress = normalizedAddress(row.situs_address);
+  const structured = normalizedAddress([row.situs_num, row.situs_street_prefx, row.situs_street, row.situs_street_suffix].map(clean).filter(Boolean).join(' '));
+  if (clean(row.situs_zip).slice(0,5) !== zip) return false;
+  if (countyAddress === requested || countyAddress.startsWith(requested + ' UNIT ')) return true;
+  // Only the full situs address can establish a specific unit. The structured fields omit units.
+  return !requested.includes(' UNIT ') && structured === requested;
+}
+
+export async function searchParcels(address, zipCode) {
+  const requested = normalizedAddress(address);
+  const zip = clean(zipCode);
+  const house = /^([0-9]+[A-Z]?(?:-[0-9A-Z]+)?)\s+\S/.exec(requested);
+  if (!house || requested.length > 150 || !/^\d{5}$/.test(zip)) return [];
+  const rows = await fetchRows('situs_num = ' + sqlString(house[1]) + ' AND situs_zip LIKE ' + sqlString(zip + '%'), 250);
+  const parcels = new Map();
+  for (const row of rows) {
+    if (!matchesAddress(row, requested, zip) || !clean(row.PROP_ID)) continue;
+    const parcel = fromAttributes(row);
+    parcels.set(parcel.id, parcel);
+  }
+  return Array.from(parcels.values());
+}
+
+function residential(parcel) {
+  // Texas category A1 is single-family residential. Descriptions cover local code variants.
+  return parcel.landCode === 'A1' || /SINGLE[ -]?FAMILY|RESIDENTIAL (?:LOT|HOMESITE)|^RESIDENTIAL$/.test(parcel.landType || '');
+}
+
+function similarity(subject, lead) {
+  const hasSize = subject.acres > 0 && lead.acres > 0;
+  const hasYear = subject.improvementYear != null && lead.improvementYear != null;
+  if (!hasSize && !hasYear) return Infinity;
+  const sizeDifference = hasSize ? Math.abs(Math.log(lead.acres / subject.acres)) : 0;
+  const yearDifference = hasYear ? Math.abs(lead.improvementYear - subject.improvementYear) : 0;
+  if (sizeDifference > Math.log(2) || yearDifference > 30) return Infinity;
+  return (hasSize ? sizeDifference / Math.log(2) : 1.1) + (hasYear ? yearDifference / 30 : 1.1);
+}
+
+export async function findComparables(subject) {
+  const code = clean(subject?.subdivisionCode);
+  if (!code || code.length > 10 || !/^\d+$/.test(clean(subject.id))) return [];
+  if ((subject.landCode || subject.landType) && !residential(subject)) return [];
+  const rows = await fetchRows('abs_subdv_cd = ' + sqlString(code) + ' AND PROP_ID <> ' + subject.id, 750);
+  const candidates = new Map();
+  for (const row of rows) {
+    const parcel = fromAttributes(row);
+    if (!parcel.id || parcel.id === clean(subject.id) || !parcel.address || parcel.subdivisionCode !== code || !residential(parcel)) continue;
+    const score = similarity(subject, parcel);
+    if (Number.isFinite(score)) candidates.set(parcel.id, {parcel,score});
+  }
+  return Array.from(candidates.values()).sort((a,b) => a.score - b.score || a.parcel.id.localeCompare(b.parcel.id))
+    .slice(0,3).map(candidate => candidate.parcel);
+}
