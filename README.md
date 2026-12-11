@@ -1,5 +1,7 @@
 # LoPro
 
+[Open the live property tax checkup](https://wenyichen.work/LoPro/)
+
 LoPro helps Travis County homeowners check whether an exemption or an evidence-supported change to their appraisal could lower an upcoming annual property tax bill.
 
 Enter a street address and ZIP, confirm the county parcel, and review similar properties. Add figures from a dated appraisal notice or use the fictional sample. The savings estimate compares the baseline bill with a proposed scenario using each taxing unit’s rate and taxable values. You can edit and print the review for your records. Property tax protests are filed through the county.
@@ -25,10 +27,10 @@ Open <http://localhost:3000>. Search details and private evidence notes stay in 
 
 ## Supabase setup
 
-The site can read its county resource catalog from Supabase. The included official links keep the website usable before a hosted project is connected. Supabase receives only catalog requests.
+The live site reads two public catalogs from the LoPro Supabase project. One provides official county resources. The other supplies five 2026 taxing-unit rates and standard homestead exemptions for the savings calculator. Bundled copies keep the review usable if Supabase is unavailable. Address searches go directly to the county, and evidence notes remain in the current browser session.
 
 1. Run `npm run setup:supabase` from this repository on a machine with npm registry access. It installs the exact CLI dev dependency, initializes Supabase when necessary, and starts the Supabase plugin installer. Select Codex if the installer prompts for an agent. Commit the generated lockfile and Supabase configuration.
-2. In your hosted Supabase project's SQL Editor, run [supabase/schemas/sources.sql](supabase/schemas/sources.sql). It seeds the public links and grants visitors read-only access using row-level security.
+2. For a new hosted project, run [sources.sql](supabase/schemas/sources.sql) and [austin_rates.sql](supabase/schemas/austin_rates.sql) in its SQL Editor. Both are already applied to the live LoPro project. Visitors have read-only access to the catalog fields through row-level security.
 3. Open **Connect** in that project. Set its public project URL and its `sb_publishable_` key in [supabase-public-config.js](supabase-public-config.js). This static file is public. Keep all secret keys, database passwords, and homeowner documents outside the repository.
 4. If using the CLI with the hosted project, run `npx supabase login`, then `npx supabase link --project-ref YOUR_PROJECT_REF`. To use the dev plugin’s MCP tools, complete Supabase's separate authorization prompt in Codex.
 

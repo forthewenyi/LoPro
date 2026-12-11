@@ -1,7 +1,8 @@
 import { searchParcels, findComparables } from './parcel.js';
 import { assessReview, estimateTaxSavings } from './review.js';
 import { loadSources } from './sources.js';
-import { austinRateRows, buildAustinScenario, rateSource } from './austin-rates.js';
+import { austinRateRows, buildAustinScenario, rateSource } from './austin-rates.js?v=2';
+import { loadAustinRates } from './hosted-rates.js';
 
 const lookup = document.querySelector('#lookup-form');
 const panel = document.querySelector('#lookup-panel');
@@ -19,6 +20,12 @@ const evidenceGuide = 'https://comptroller.texas.gov/taxes/property-tax/docs/96-
 const taxOffice = 'https://tax-office.traviscountytx.gov/properties/taxes/account-search';
 let generation = 0;
 let state;
+let hostedDistricts;
+
+// A late response becomes available for the next preset click. Never replace edited rows.
+loadAustinRates().then(rows => {
+  if (rows) hostedDistricts = rows;
+}).catch(() => { /* The official 2026 snapshot is bundled with the app. */ });
 
 function element(tag, text = '', className = '') {
   const node = document.createElement(tag);
@@ -56,6 +63,13 @@ function group(...nodes) {
 
 function amount(value) {
   return typeof value === 'number' && Number.isFinite(value) ? currency.format(value) : 'Unavailable';
+}
+
+const acreageNumber = new Intl.NumberFormat('en-US', {maximumFractionDigits: 3});
+function acreageLabel(parcel) {
+  if (!Number.isFinite(parcel.acres) || parcel.acres <= 0) return '';
+  const acres = parcel.acres < 0.001 ? '<0.001' : acreageNumber.format(parcel.acres);
+  return acres + ' lot acres' + (parcel.acresSource ? ' (' + parcel.acresSource + ')' : '');
 }
 
 function numberFrom(form, name) {
@@ -242,7 +256,7 @@ function showLead(target) {
   for (const lead of state.leads.slice(0,3)) {
     const row = element('div', '', 'notice');
     row.append(element('strong', lead.address));
-    const fields = [lead.subdivision, lead.acres != null && lead.acres + ' lot acres',
+    const fields = [lead.subdivision, acreageLabel(lead),
       lead.improvementYear != null && 'First improvement ' + lead.improvementYear].filter(Boolean);
     if (fields.length) row.append(element('p', fields.join(' · ')));
     if (lead.marketValue != null) row.append(element('p', 'Snapshot market value ' + amount(lead.marketValue) + ' · year unverified', 'muted'));
@@ -276,7 +290,7 @@ function renderRecord() {
       'Fictional numbers for a walkthrough. This example uses a 2026 notice.' :
       'Retrieved ' + dateLabel(state.foundAt) + '. The parcel service does not identify the appraisal year.', 'muted'),
       metrics([['Market value', amount(state.parcel.marketValue)], ['Appraised value', amount(state.parcel.appraisedValue)]]));
-    const facts = [state.parcel.acres != null && state.parcel.acres + ' lot acres',
+    const facts = [acreageLabel(state.parcel),
       state.parcel.improvementYear != null && 'First improvement ' + state.parcel.improvementYear].filter(Boolean);
     if (facts.length) card.append(element('p', facts.join(' · '), 'muted'));
     if (state.mode === 'live') card.append(link('Open district property record ↗', state.parcel.recordUrl || countySearch));
@@ -417,14 +431,15 @@ function scenarioForm() {
     const useConfirmedValues = standard.querySelector('input').checked && isHomestead && baseline != null && target != null;
     const filled = useConfirmedValues ? buildAustinScenario({
       baselineAppraised:baseline,scenarioAppraised:Math.min(baseline,target),baselineHomestead:true,scenarioHomestead:true,
-    }) : [];
+    }, hostedDistricts) : [];
     derivedFromNotice = filled.length > 0;
-    entries.replaceChildren(...(filled.length ? filled : austinRateRows()).map(unitRow));
+    entries.replaceChildren(...(filled.length ? filled : austinRateRows(hostedDistricts)).map(unitRow));
     block.querySelector('[name="rateYear"]').value='2026';
     confirmBox.checked=false;
     presetHint.textContent=filled.length ?
       'Estimated taxable amounts use your confirmed standard homestead, capped value and proposed value. Check all five districts, amounts and any additional units against your statement.' :
       'Five adopted rates added. Enter each unit’s taxable values after exemptions. Check that every unit on your statement is included.';
+    presetHint.textContent += hostedDistricts ? ' Rates loaded from LoPro’s hosted 2026 tax table.' : ' Rates loaded from LoPro’s bundled 2026 tax table.';
     refresh();
   });
   const confirmLabel = tick('I included every taxing unit and checked each rate and after-exemption taxable amount.', 'confirmedInputs',sc.confirmedInputs);
@@ -550,10 +565,11 @@ function summaryText() {
       lines.push(unit.name+': '+unit.ratePer100+' per $100, taxable value '+amount(unit.baselineTaxable)+' → '+amount(unit.scenarioTaxable));
     }
   }
+  if (acreageLabel(state.parcel)) lines.push(acreageLabel(state.parcel));
   if (state.mode === 'live') lines.push('County record: '+(state.parcel.recordUrl || countySearch));
   if (state.leads.length) {
     lines.push('Comparison leads requiring verification:');
-    for (const lead of state.leads) lines.push([lead.address,lead.recordUrl].filter(Boolean).join(' · '));
+    for (const lead of state.leads) lines.push([lead.address,acreageLabel(lead),lead.recordUrl].filter(Boolean).join(' · '));
   }
   if (state.inputs.evidence) lines.push('Homeowner evidence: '+state.inputs.evidence);
   lines.push('Evidence checklist:', ...checklistItems(state.inputs.issue));
@@ -599,6 +615,7 @@ function renderSummary() {
   const facts = sectionTitle('Dated notice details',state.mode === 'demo' ? 'Fictional sample notice' : 'Homeowner-entered figures from the selected year.');
   facts.append(metrics([['Notice market value',amount(state.inputs.noticeMarket)],['Net appraised value',amount(state.inputs.noticeCapped)]]),
     element('p','Homestead exemption: ' + homesteadOptions.find(([k]) => k === state.inputs.homestead)[1]));
+  if (acreageLabel(state.parcel)) facts.append(element('p',acreageLabel(state.parcel)));
   if (state.inputs.requestedValue != null) facts.append(element('p','Homeowner’s supported value: '+amount(state.inputs.requestedValue)));
   if (state.inputs.deadline) facts.append(element('p','Deadline from your notice: '+state.inputs.deadline));
   if (state.inputs.evidence) facts.append(element('h4','Homeowner’s evidence'),element('p',state.inputs.evidence));

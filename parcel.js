@@ -3,7 +3,7 @@ const districtSearch = 'https://traviscad.org/propertysearch';
 const fields = [
   'PROP_ID', 'situs_address', 'situs_num', 'situs_street_prefx', 'situs_street',
   'situs_street_suffix', 'situs_zip', 'abs_subdv_cd', 'sub_dec', 'land_state_cd',
-  'land_type_desc', 'tcad_acres', 'F1year_imprv', 'market_value', 'appraised_val', 'hyperlink',
+  'land_type_desc', 'tcad_acres', 'GIS_acres', 'legal_acre', 'F1year_imprv', 'market_value', 'appraised_val', 'hyperlink',
 ];
 const abbreviations = {
   NORTH:'N', SOUTH:'S', EAST:'E', WEST:'W', NORTHEAST:'NE', NORTHWEST:'NW', SOUTHEAST:'SE', SOUTHWEST:'SW',
@@ -97,13 +97,24 @@ function officialRecord(raw) {
   return districtSearch;
 }
 
+function lotAcreage(row) {
+  for (const [field, source] of [['tcad_acres','TCAD'], ['GIS_acres','County GIS']]) {
+    const acres = numeric(row[field]);
+    if (acres > 0) return {acres, acresSource:source};
+  }
+  // Legal acreage is free text. Use an unambiguous positive acreage only.
+  const legal = /^(\d+(?:\.\d+)?|\.\d+)\s*(?:AC(?:RE)?S?\.?)?$/i.exec(clean(row.legal_acre));
+  const value = legal ? numeric(legal[1]) : null;
+  return value > 0 ? {acres:value, acresSource:'Legal record'} : {acres:null, acresSource:null};
+}
+
 function fromAttributes(row) {
   const street = [row.situs_num, row.situs_street_prefx, row.situs_street, row.situs_street_suffix].map(clean).filter(Boolean).join(' ');
   const improvement = numeric(row.F1year_imprv);
   return {
     id:clean(row.PROP_ID), address:withoutPostalCode(row.situs_address, clean(row.situs_zip).slice(0,5)) || street, zip:clean(row.situs_zip),
     subdivision:clean(row.sub_dec), subdivisionCode:clean(row.abs_subdv_cd),
-    acres:numeric(row.tcad_acres), improvementYear:improvement >= 1600 && improvement <= new Date().getFullYear() + 1 ? improvement : null,
+    ...lotAcreage(row), improvementYear:improvement >= 1600 && improvement <= new Date().getFullYear() + 1 ? improvement : null,
     marketValue:numeric(row.market_value), appraisedValue:numeric(row.appraised_val), recordUrl:officialRecord(row.hyperlink),
     landCode:clean(row.land_state_cd).toUpperCase(), landType:clean(row.land_type_desc).toUpperCase(),
   };

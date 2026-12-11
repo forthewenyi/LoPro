@@ -18,20 +18,20 @@ function taxable(value, hasHomestead, district) {
   return Math.max(0, Math.round((value - exemption) * 100) / 100);
 }
 
-export function austinRateRows() {
-  return districts.map(({ name, ratePer100 }) => ({
+export function austinRateRows(rateDistricts = districts) {
+  return rateDistricts.map(({ name, ratePer100 }) => ({
     name, ratePer100, baselineTaxable: '', scenarioTaxable: '',
   }));
 }
 
 export function buildAustinScenario({
   baselineAppraised, scenarioAppraised, baselineHomestead, scenarioHomestead,
-} = {}) {
+} = {}, rateDistricts = districts) {
   const validAmount = value => typeof value === 'number' && Number.isFinite(value) && value >= 0;
   if (!validAmount(baselineAppraised) || !validAmount(scenarioAppraised) ||
       typeof baselineHomestead !== 'boolean' || typeof scenarioHomestead !== 'boolean') return [];
 
-  return districts.map(district => ({
+  return rateDistricts.map(district => ({
     name: district.name,
     ratePer100: district.ratePer100,
     baselineTaxable: taxable(baselineAppraised, baselineHomestead, district),
