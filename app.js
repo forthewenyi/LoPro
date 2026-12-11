@@ -1,28 +1,30 @@
-import { searchParcels } from './parcel.js?v=3';
+import { element, link, button, group, amount, disclosure, download } from './ui.js';
+import { defaultYear, calendarFor } from './reminders.js';
+import { showPlan, planText } from './plan-view.js';
+import { loadLotPeers } from './lot-peers.js';
+import { readCountyRoll } from './county-roll.js';
+import * as store from './home-store.js';
+import { homeTools, evidenceFiles } from './home-view.js';
+import { searchParcels } from './parcel.js?v=4';
 import { parseAddressInput } from './address-input.js';
 import { assessReview, estimateTaxSavings } from './review.js';
 import { loadSources } from './sources.js';
 import { austinRateRows, buildAustinScenario, rateSource } from './austin-rates.js?v=2';
 import { loadAustinRates } from './hosted-rates.js';
-import { buildProtestTimeline } from './protest-timeline.js';
+import { buildProtestTimeline } from './protest-timeline.js?v=2';
 
 const lookup = document.querySelector('#lookup-form');
 const panel = document.querySelector('#lookup-panel');
 const results = document.querySelector('#results');
 const address = document.querySelector('#address');
 const year = document.querySelector('#year');
-const currency = new Intl.NumberFormat('en-US', {
-  style: 'currency', currency: 'USD', minimumFractionDigits: 0, maximumFractionDigits: 2,
-});
 const countySearch = 'https://traviscad.org/propertysearch';
 const filingPortal = 'https://traviscad.org/portal';
 const protestForm = 'https://comptroller.texas.gov/forms/50-132.pdf';
 const countyProtests = 'https://traviscad.org/protests';
 const countyExemptions = 'https://traviscad.org/homesteadexemptions';
 const evidenceGuide = 'https://comptroller.texas.gov/taxes/property-tax/docs/96-1425.pdf#page=36';
-const latestRollYear = 2026;
-const today = new Date();
-const defaultReviewYear = today.getFullYear() + (today.getMonth() === 11 ? 1 : 0);
+const defaultReviewYear = defaultYear();
 const taxOffice = 'https://tax-office.traviscountytx.gov/properties/taxes/account-search';
 let generation = 0;
 let state;
@@ -30,46 +32,8 @@ let hostedDistricts;
 
 // A late response becomes available for the next preset click. Never replace edited rows.
 loadAustinRates().then(rows => {
-  if (rows) hostedDistricts = rows;
+  if (rows) { hostedDistricts = rows; if (state) refreshPlan(); }
 }).catch(() => { /* The official 2026 snapshot is bundled with the app. */ });
-
-function element(tag, text = '', className = '') {
-  const node = document.createElement(tag);
-  if (text !== '') node.textContent = text;
-  if (className) node.className = className;
-  return node;
-}
-
-function link(label, url, className = '') {
-  const node = element('a', label, className);
-  try {
-    const parsed = new URL(url);
-    if (parsed.protocol !== 'https:') return element('span', label);
-    node.href = parsed.href;
-  } catch {
-    return element('span', label);
-  }
-  node.target = '_blank';
-  node.rel = 'noopener noreferrer';
-  return node;
-}
-
-function button(label, handler, className = 'button secondary') {
-  const node = element('button', label, className);
-  node.type = 'button';
-  node.addEventListener('click', handler);
-  return node;
-}
-
-function group(...nodes) {
-  const row = element('div', '', 'actions');
-  row.append(...nodes);
-  return row;
-}
-
-function amount(value) {
-  return typeof value === 'number' && Number.isFinite(value) ? currency.format(value) : 'Unavailable';
-}
 
 const acreageNumber = new Intl.NumberFormat('en-US', {maximumFractionDigits: 3});
 function acreageLabel(parcel) {
@@ -117,10 +81,12 @@ function reset() {
   results.replaceChildren();
   results.removeAttribute('aria-busy');
   markStep(1);
+  updateSeason();
 }
 
 function backToLookup() {
   reset();
+  offerSavedHome();
   address.focus();
   panel.scrollIntoView({block: 'start', behavior: 'instant'});
 }
@@ -130,7 +96,7 @@ function newInput(taxYear, sample = false) {
     year: taxYear, homestead: sample ? 'confirmed' : 'unknown', ownerOccupies: sample,
     noticeMarket: sample ? 420000 : null, noticeCapped: sample ? 380000 : null,
     requestedValue: sample ? 370000 : null, issue: sample ? 'record' : '',
-    evidence: sample ? 'The fictional 2026 notice lists 2,200 sq ft. The sample floor plan dated January 2026 shows 2,050 sq ft of living area.' : '',
+    evidence: sample ? 'The fictional notice lists 2,200 sq ft. The sample floor plan shows 2,050 sq ft of living area.' : '',
     deadline:'', mailedDate:'', hearingDate:'',
   };
 }
@@ -139,38 +105,140 @@ const demoHome = {
   id: 'DEMO-1', address: '101 Example Lane', zip: '', subdivision: 'Example Grove',
   subdivisionCode: 'DEMO', acres: 0.18, improvementYear: 2018, marketValue: 420000, appraisedValue: 380000,
 };
-function startParcel(parcel, mode, taxYear) {
-  generation += 1;
-  const ticket = generation;
+function draftOf(s) {
+  const { inputs, savings, statement, generatedStatement, reduction } = s;
+  return { inputs, savings, statement, generatedStatement, reduction };
+}
+
+function persist(patch) {
+  const current = state;
+  if (!current.saved) return;
+  const data = patch || {draft:draftOf(current)};
+  store.saveYear(current.parcel.id,current.year,data).catch(()=>{
+    if (current !== state) return;
+    const target = results.querySelector('[data-save-status]') || results;
+    const note = message('Could not save changes','Check browser storage and keep a copy of your draft.','error');
+    if (target === results) target.prepend(note);
+    else target.replaceChildren(note);
+  });
+}
+
+function savedControls() {
+  return homeTools(state,{
+    save:async () => {
+      const current = state;
+      await store.rememberHome(current.parcel);
+      const {parcel,year,caseEvidence,datedEvidence} = current;
+      await store.saveYear(parcel.id,year,{draft:draftOf(current),caseEvidence,datedEvidence});
+      if (current !== state) return;
+      current.saved = true;
+      current.savedYears = [year];
+      renderRecord();
+    },
+    forget:async () => {
+      const current = state;
+      await store.forgetHome(current.parcel.id);
+      if (state !== current) return;
+      address.value = '';
+      backToLookup();
+    },
+    switchYear:year=>startParcel(state.parcel,'live',year,true),
+    refresh:()=>refreshRecords(true),
+  });
+}
+
+function refreshStatus() {
+  const target = results.querySelector('[data-freshness]');
+  if (!target) return;
+  target.textContent = [state.refreshing ? 'Checking for updates…' : '',
+    state.warning || '',state.parcelWarning || ''].filter(Boolean).join(' ');
+}
+
+async function refreshRecords(checkParcel) {
+  const current = state;
+  if (current.refreshing) return;
+  current.refreshing = true;
+  current.warning = '';
+  current.parcelWarning = '';
+  refreshStatus();
+  const {parcel,year} = current;
+  const request = readCountyRoll(parcel,year).catch(()=>({
+    caseEvidence:{status:'unavailable',rows:[]},datedEvidence:{status:'unavailable'},warning:'County lookup failed. Please retry.',
+  }));
+  if (checkParcel) {
+    const matches = await searchParcels(parcel.address,parcel.zip).catch(()=>[]);
+    if (state !== current) return;
+    const match = matches.find(p => p.id === parcel.id);
+    if (match) current.parcel = match;
+    else current.parcelWarning = 'Using saved parcel details. Recheck the property ID and districts with TCAD.';
+  }
+  const data = await request;
+  if (state !== current) return;
+  const saved = current.caseEvidence.status === 'available' || current.datedEvidence.status === 'verified';
+  const prior = current.caseEvidence.status === 'available' ? current.caseEvidence : current.datedEvidence;
+  const fresh = data.caseEvidence.status === 'available' ? data.caseEvidence : data.datedEvidence;
+  const outdated = prior.year > fresh.year || (prior.year === fresh.year && (prior.asOf || '') > (fresh.asOf || ''));
+  const sameEdition = (prior.sourceId || prior.rows?.[0]?.sourceId) === (fresh.sourceId || fresh.rows?.[0]?.sourceId);
+  const lostRecords = sameEdition && (
+    (current.caseEvidence.status === 'available' && data.caseEvidence.status === 'unavailable') ||
+    (current.datedEvidence.status === 'verified' && data.datedEvidence.status === 'unavailable')
+  );
+  const failed = data.caseEvidence.status === 'unavailable' && data.datedEvidence.status === 'unavailable';
+  current.refreshing = false;
+  if (saved && (failed || outdated || lostRecords || (data.warning && prior.year >= fresh.year))) {
+    if (current.caseEvidence.status === 'loading') current.caseEvidence = {status:'unavailable',rows:[]};
+    if (current.datedEvidence.status === 'loading') current.datedEvidence = {status:'unavailable'};
+    current.warning = 'Showing saved records'+(current.checkedAt ? ' from '+dateLabel(new Date(current.checkedAt)) : '')+
+      '. A newer roll could not be verified.';
+  } else {
+    Object.assign(current,data);
+    current.lotPeers = [];
+    current.checkedAt = new Date().toISOString();
+    persist(data);
+  }
+  refreshStatus();
+  updateDatedEvidence();
+  const row = landRecord();
+  if (!row) return;
+  const peers = await loadLotPeers(row,current.caseEvidence.peers).catch(()=>[]);
+  if (current !== state || landRecord() !== row || !peers.length) return;
+  current.lotPeers = peers;
+  const technical = results.querySelector('[data-technical-details]');
+  if (technical) technical.replaceChildren(technicalDetails());
+}
+
+async function startParcel(parcel, mode, taxYear, recheck = false) {
+  const ticket = ++generation;
+  const home = mode === 'live' ? await store.loadHome().catch(()=>null) : null;
+  const saved = Boolean(home && home.parcel.id === parcel.id);
+  const snapshot = saved ? await store.loadYear(parcel.id,taxYear).catch(()=>null) : null;
+  if (generation !== ticket) return;
   state = {
     mode, year: taxYear, parcel, inputs: newInput(taxYear, mode === 'demo'),
     statement: null, stage: 'record', savings: newScenario(taxYear, mode === 'demo'),
-    datedEvidence: {status:'loading'}, caseEvidence: {status:'loading',rows:[]},
+    saved, savedYears: home?.years || [], lotPeers:[], checkedAt:snapshot?.checkedAt,
+    ...snapshot?.draft,
+    datedEvidence:snapshot?.datedEvidence && (!snapshot.caseEvidence || snapshot.caseEvidence.rows[0].sourceId === snapshot.datedEvidence.sourceId) ?
+      snapshot.datedEvidence : {status:'loading'},
+    caseEvidence:snapshot?.caseEvidence || {status:'loading',rows:[]},
   };
+  if (mode !== 'demo') year.value = taxYear;
   renderRecord();
-  if (mode !== 'live') return;
-  import('./case-evidence.js').then(module => module.readCaseEvidence(parcel, Math.min(taxYear, latestRollYear))).then(data => {
-    if (ticket !== generation) return;
-    state.caseEvidence = data;
-    updateDatedEvidence();
-  }).catch(() => {
-    if (ticket !== generation) return;
-    state.caseEvidence = {status:'unavailable',rows:[]};
-    updateDatedEvidence();
-  });
-  import('./dated-evidence.js').then(module => module.readDatedEvidence(parcel)).then(data => {
-    if (ticket !== generation) return;
-    const isMatched = data?.status === 'verified' && String(data.subject?.id) === String(parcel.id) && Number.isInteger(Number(data.year)) && Number(data.year) <= taxYear;
-    state.datedEvidence = isMatched ? data : {
-      status:'unavailable', reason:data?.status === 'unavailable' ? data.reason : '',
-    };
-    updateDatedEvidence();
-  }).catch(() => {
-    if (ticket !== generation) return;
-    state.datedEvidence = {status:'unavailable'};
-    updateDatedEvidence();
-  });
+  if (mode === 'live') {
+    if (saved && !snapshot) persist();
+    refreshRecords(recheck);
+  }
+}
 
+async function offerSavedHome(autoOpen = false) {
+  const target = document.querySelector('#saved-home');
+  const ticket = generation;
+  target.replaceChildren();
+  const home = await store.loadHome().catch(()=>null);
+  if (!home || generation !== ticket) return;
+  const resume = () => startParcel(home.parcel,'live',defaultReviewYear,true);
+  if (autoOpen && !address.value) resume();
+  else target.append(button('Open saved home · '+home.parcel.address,resume,'text-button'));
 }
 
 function startManual() {
@@ -194,6 +262,7 @@ async function search(event) {
   reset();
   const ticket = generation;
   const taxYear = Number(year.value);
+  document.querySelector('.season').hidden = true;
   results.setAttribute('aria-busy', 'true');
   results.replaceChildren(message('Searching county records…', 'Matching the street address and ZIP with the Travis County parcel service.'));
   try {
@@ -280,7 +349,7 @@ function comparisonFinding(evidence) {
 }
 
 function upcomingNoticeText(evidence) {
-  const targetYear = Math.max(Number(evidence.year) + 1, state.year);
+  const targetYear = state.year;
   if (state.inputs.year === targetYear && state.inputs.noticeMarket != null) {
     return 'Your entered ' + targetYear + ' notice gives a proposed market value of ' + amount(state.inputs.noticeMarket) +
       '. A supportable protest value still needs evidence for that year and adjustments for material differences.';
@@ -343,7 +412,21 @@ function datedSection() {
   return block;
 }
 
+function refreshPlan() {
+  const target = results.querySelector('[data-plan]');
+  if (target) showPlan(target,state,hostedDistricts,()=>persist());
+}
+
+function annualPlan() {
+  const target = element('section','','annual-plan');
+  target.dataset.plan = '';
+  target.setAttribute('aria-live','polite');
+  showPlan(target,state,hostedDistricts,()=>persist());
+  return target;
+}
+
 function updateDatedEvidence() {
+  refreshPlan();
   const technical = results.querySelector('[data-technical-details]');
   if (technical) technical.replaceChildren(technicalDetails());
   const report = results.querySelector('[data-property-report]');
@@ -352,12 +435,6 @@ function updateDatedEvidence() {
   if (worksheet) displayWorksheet(worksheet);
   const dated = results.querySelector('[data-dated-evidence]');
   if (!technical && dated) showDatedEvidence(dated);
-}
-
-function disclosure(label, ...nodes) {
-  const block = element('details','','report-details');
-  block.append(element('summary',label),...nodes);
-  return block;
 }
 
 function landRecord() {
@@ -395,8 +472,7 @@ function propertyReport() {
       const investigateLand = row.lowerCount > 0 && row.landValue >= row.medianLandValue;
       if (investigateLand) {
         if (row.landValue === row.medianLandValue) title = 'There’s a land value difference worth asking about';
-        next = 'Ask the appraisal district, “Why is my lot valued more than ' + row.lowerCount +
-          (row.lowerCount === 1 ? ' other lot' : ' other lots') + ' of the same size in my neighborhood?”';
+        next = 'Ask TCAD for the land schedule and any location, frontage or site adjustments that explain the difference. Check the '+state.year+' notice before choosing a value.';
         action = 'Contact the appraisal district ↗';
       } else {
         next = 'Check the living area and condition on your property record against your own floor plan and photos.';
@@ -463,38 +539,59 @@ function propertyReport() {
 
 function showReport(target) {
   const report = propertyReport();
-  const focusedTitle = target.querySelector('h1');
-  const hadFocus = focusedTitle && focusedTitle === document.activeElement;
-  const main = element('div','','report-verdict');
-  const estimate = estimateTaxSavings(state.savings);
-  const label = state.mode === 'demo' ? 'Fictional example' : state.mode === 'manual' ? 'Manual property review' : 'Property check';
-  main.append(element('p',label + ' · ' + state.year + ' review','eyebrow'),element(state.stage === 'summary' ? 'h2' : 'h1',report.title),
-    element('p', [state.parcel.address,state.parcel.zip].filter(Boolean).join(' · '),'report-address'));
-  const projectionYear = state.savings.upcomingYear || state.year;
-  const impact = estimate.available ? (state.mode === 'demo' ? 'Fictional example' : 'From your statement inputs') + ' · ' +
-    amount(estimate.savings) + ' in estimated annual savings for ' + projectionYear + '.' :
-    'Savings for ' + projectionYear + ' are unconfirmed. A dollar estimate needs the taxable amounts and rates for each district on your statement.';
-  const citedYear = landRecord()?.year || (state.datedEvidence.status === 'verified' && state.datedEvidence.year);
-  const yearNote = state.mode === 'live' && citedYear && Number(citedYear) < state.year ?
-    'This comparison uses '+citedYear+' records. Check your '+state.year+' notice for the proposed value. ' : '';
-  main.append(element('p',yearNote+impact,'impact-line'));
-  const next = element('div','','next-step');
-  next.append(element('h2','Your next step'),element('p',report.next));
+  const row = landRecord();
+  const next = element('section','','next-step');
+  const finding = row?.lowerCount ? row.lowerCount+' of '+row.peerCount+
+    (row.peerCount === 1 ? ' matching lot is' : row.lowerCount === 1 ? ' matching lots is' : ' matching lots are')+' valued lower' : report.title;
+  next.append(element('h2',finding));
+  if (row?.lowerCount) {
+    next.append(element('p','Your '+row.year+' land value is '+amount(row.landValue)+
+      (row.landValue === row.medianLandValue ? ', the median for matching lots.' : '. The median for matching lots is '+amount(row.medianLandValue)+'.'),'roll-brief'));
+  }
+  if (row && state.year > row.year && state.parcel.marketValue > 0 && state.parcel.marketValue !== row.market) {
+    next.append(element('p','The county map now shows a different market value of '+amount(state.parcel.marketValue)+
+      '. The map has no tax year. Verify it on your notice before using it.','notice'));
+  }
+  next.append(element('p',report.next));
   if (state.stage === 'record') {
-    next.append(button('Prepare my case',renderSummary,'button no-print'));
-    if (state.mode === 'live') next.append(link(report.action,report.actionUrl,'support-link'));
+    const actions = group(button('Prepare my case',renderSummary,'button'),
+      button('Add or edit notice',renderForm));
+    if (state.mode === 'live') actions.append(link(report.action,report.actionUrl,'support-link'));
+    next.append(actions);
   }
   const checks = element('div','','checks');
   for (const check of report.checks) {
     const section = element('section','','strategy-check');
     const header = element('div','','check-header');
-    header.append(element('h2',check.label),element('span',check.status,'check-status'));
+    header.append(element('h3',check.label),element('span',check.status,'check-status'));
     section.append(header,...check.lines.map(line => element('p',line)));
     if (check.label === 'Comparable sales') section.append(element('p','If you file a protest, request the sales the district used in its evidence packet.'),link('District protest and evidence instructions ↗',countyProtests));
     checks.append(section);
   }
-  target.replaceChildren(main,next,checks);
-  if (hadFocus) { const title = main.querySelector('h1'); title.tabIndex = -1; title.focus({preventScroll:true}); }
+  const findings = disclosure('Appraisals, sales and exemptions',checks);
+  findings.open = Boolean(target.querySelector('details')?.open);
+  target.replaceChildren(next,findings);
+}
+
+function lotTable(peers) {
+  const table = element('table','','lot-table');
+  table.setAttribute('aria-label','All other matching lots');
+  const headers = table.createTHead().insertRow();
+  for (const label of ['Property ID and address','Land','Whole market']) {
+    const col = element('th',label);
+    col.scope = 'col';
+    headers.append(col);
+  }
+  const body = table.createTBody();
+  for (const peer of peers) {
+    const row = body.insertRow();
+    const property = row.insertCell();
+    property.append(link(peer.id,'https://travis.prodigycad.com/property-detail/'+peer.id));
+    if (peer.address) property.append(element('small',peer.address));
+    row.insertCell().textContent = amount(peer.land);
+    row.insertCell().textContent = amount(peer.market);
+  }
+  return table;
 }
 
 function reportSection() {
@@ -512,6 +609,9 @@ function technicalDetails() {
     const criteria = 'The land comparison includes every other lot in the indexed group with the same recorded area, subdivision, neighborhood, land valuation method and land class. Site differences such as frontage, access and slope can affect land values.';
     body.append(element('h3','Matching land records'),element('p',criteria),element('p',landComparison(row)),
       link(row.sourceLabel || 'County appraisal roll ↗',row.sourceUrl));
+    if (state.lotPeers.length) {
+      body.append(element('p','All '+state.lotPeers.length+' other qualifying lots in the '+row.year+' roll. Check current addresses and site differences with TCAD.','muted'),lotTable(state.lotPeers));
+    }
   }
   if (state.mode === 'live') {
     body.append(datedSection(),element('p','County property ID '+state.parcel.id + (state.parcel.subdivision ? ' · '+state.parcel.subdivision : ''),'muted'));
@@ -564,7 +664,7 @@ function casePaperwork() {
   const subject = own.address + (own.id ? ' (property '+own.id+')' : '');
   const questions = ['Please provide the property record and the comparable properties, adjustments and calculations used to value '+subject+' for '+state.year+'.'];
   if (land?.lowerCount > 0) questions.push('In the '+land.year+' roll, '+land.lowerCount+(land.lowerCount === 1 ? ' other matching lot has' : ' other matching lots have')+
-    ' a lower land value than mine. Please explain the site factors used for these properties.');
+    ' a lower land value than mine. Please provide the land schedule and explain any location, access or frontage adjustments for these lots.');
   else if (dated.status === 'verified') questions.push('Please provide the measurements and features used for the recorded '+areaLabel(dated.subject.area)+' of living area.');
   if (i.issue === 'market') questions.push('Please include the sale dates, verified closing prices and adjustments for the sales relied on.');
   return {fields,missing,request:questions.join(' ')};
@@ -610,13 +710,27 @@ function renderRecord() {
   state.stage = 'record';
   markStep(2);
   const card = element('article','','card report-card print-summary');
+  const header = element('header','','home-header');
+  const title = element('div');
+  title.append(element('p',state.year+' review · '+(state.mode === 'demo' ? 'Fictional example' :
+    state.mode === 'manual' ? 'Homeowner entry' : 'Property '+state.parcel.id),'eyebrow'),
+    element('h1',state.mode === 'live' ? state.parcel.address.toLowerCase() : state.parcel.address));
+  const sub = [state.parcel.subdivision,state.parcel.zip].filter(Boolean).join(' · ');
+  if (sub) title.append(element('p',sub,'report-address'));
+  header.append(title);
+  if (state.mode === 'live') header.append(savedControls());
+  const freshness = element('p','','muted freshness');
+  freshness.setAttribute('role','status');
+  freshness.dataset.freshness = '';
   const detailsBody = element('div');
   detailsBody.dataset.technicalDetails = '';
   detailsBody.append(technicalDetails());
   const optional = disclosure('County records and comparison details',detailsBody);
   const feedback = element('div','','no-print');
   feedback.setAttribute('role','status');
-  card.append(reportSection(),timelineSection(),optional);
+  card.append(header,freshness,annualPlan());
+  if (state.saved) card.append(evidenceFiles(state));
+  card.append(reportSection(),optional,timelineSection());
   if (state.mode === 'demo' || estimateTaxSavings(state.savings).available) {
     card.append(disclosure(state.mode === 'demo' ? 'Sample statement-based savings' : 'Statement-based savings',savingsPanel(state.savings)));
   }
@@ -624,6 +738,7 @@ function renderRecord() {
     button('Copy property check',() => copyText(summaryText(),feedback),'text-button'),
     button('Change property',backToLookup,'text-button')),feedback);
   results.replaceChildren(card);
+  refreshStatus();
   focusSection(card.querySelector('h1'));
 }
 
@@ -652,7 +767,7 @@ const ceilingOptions = [['unknown','I need to check'],['no','No tax ceiling appl
 
 function newScenario(referenceYear, sample) {
   return {
-    upcomingYear: sample ? referenceYear + 1 : referenceYear, rateYear: sample ? 2026 : null, ceilingApplies: sample ? false : null, confirmedInputs: sample,
+    upcomingYear: referenceYear, rateYear: sample ? 2026 : null, ceilingApplies: sample ? false : null, confirmedInputs: sample,
     units: sample ? [
       {name:'Example City', ratePer100:0.4, baselineTaxable:300000, scenarioTaxable:290000},
       {name:'Example School District', ratePer100:1, baselineTaxable:200000, scenarioTaxable:190000},
@@ -745,6 +860,7 @@ function scenarioForm() {
     entries.append(row);
     confirmBox.checked = false;
     refresh();
+    persist();
     row.querySelector('input').focus();
   });
   const standard = tick('Only the standard residence homestead exemption applies, with no new improvements.','standardHomestead',derivedFromNotice);
@@ -768,6 +884,7 @@ function scenarioForm() {
       'Five adopted rates added. Enter each unit’s taxable values after exemptions. Check that every unit on your statement is included.';
     presetHint.textContent += hostedDistricts ? ' Rates loaded from LoPro’s hosted 2026 tax table.' : ' Rates loaded from LoPro’s bundled 2026 tax table.';
     refresh();
+    persist();
   });
   const confirmLabel = tick('I included every taxing unit and checked each rate and after-exemption taxable amount.', 'confirmedInputs',sc.confirmedInputs);
   const confirmBox = confirmLabel.querySelector('input');
@@ -782,6 +899,7 @@ function scenarioForm() {
         row.remove();
         confirmBox.checked = false;
         refresh();
+        persist();
       },'button tertiary'));
     return row;
   }
@@ -833,19 +951,26 @@ function renderForm() {
       scenario.dispatchEvent(new Event('notice-input-changed'));
   });
   form.append(identity());
+  if (state.saved) {
+    const status = element('p','Changes save automatically in this browser.','muted');
+    status.dataset.saveStatus='';
+    form.append(status);
+  }
   form.append(sectionTitle('Add what you have', 'The county evidence is already in your packet. Leave these fields blank until your '+state.year+' notice or supporting document is available.'));
   const dates = element('div','','grid-2');
   const afterJan = {min:state.year+'-01-01'};
-  dates.append(control('Date the district mailed your notice','mailedDate','date',inputs.mailedDate,afterJan),
+  dates.append(control('Mailing or electronic delivery date','mailedDate','date',inputs.mailedDate,afterJan),
     control('Deadline printed on your notice','deadline','date',inputs.deadline,afterJan));
-  form.append(control('Proposed market value on your notice ($)','noticeMarket','number',inputs.noticeMarket,moneyField),dates,
+  const amounts = element('div','','grid-2');
+  amounts.append(control('Proposed market value ($)','noticeMarket','number',inputs.noticeMarket,moneyField),
+    control('Net appraised value before exemptions ($)','noticeCapped','number',inputs.noticeCapped,moneyField));
+  form.append(amounts,dates,
     control('Reason to review','issue','select',inputs.issue,{choices:issueOptions}),
     control('Supporting document and specific fact','evidence','textarea',inputs.evidence,{
       rows:3,maxlength:3000,placeholder:'Example: My dated floor plan lists 2,050 sq ft. My appraisal notice lists 2,200 sq ft.',
     }));
   const extra = element('div','','grid-2');
-  extra.append(control('Net appraised value before exemptions ($)','noticeCapped','number',inputs.noticeCapped,moneyField),
-    control('Value you can support, if known ($)','requestedValue','number',inputs.requestedValue,moneyField),
+  extra.append(control('Value you can support, if known ($)','requestedValue','number',inputs.requestedValue,moneyField),
     control('Hearing date from your hearing notice','hearingDate','date',inputs.hearingDate,afterJan),
     control('Homestead exemption on your dated record','homestead','select',inputs.homestead,{choices:homesteadOptions}),
     tick('I own this home and occupy it as my primary residence.','ownerOccupies',inputs.ownerOccupies));
@@ -865,9 +990,14 @@ function renderForm() {
       mailedDate:form.elements.mailedDate.value,hearingDate:form.elements.hearingDate.value,
     };
     const nextStatement = assessReview(state.inputs).statement;
-    if (state.generatedStatement !== nextStatement) state.statement = null;
+    if ((state.generatedStatement ?? assessReview(inputs).statement) !== nextStatement) state.statement = null;
     state.generatedStatement = nextStatement;
+    persist();
   }
+  form.addEventListener('input', event => {
+    if (['requestedValue','noticeCapped','noticeMarket'].includes(event.target.name)) state.reduction = null;
+    captureInputs();
+  });
   form.addEventListener('submit', event => {
     event.preventDefault();
     captureInputs();
@@ -891,8 +1021,11 @@ function summaryText() {
   for (const check of report.checks) lines.push(check.label+' · '+check.status,...check.lines);
   lines.push('For verified prices, use dated closing documents or request the district’s evidence packet after filing: '+countyProtests);
   const land = landRecord();
-  if (land) lines.push('Land comparison source: '+land.sourceUrl);
-  if (!estimate.available) lines.push('Savings for '+(state.savings.upcomingYear || state.year)+' are unconfirmed.');
+  if (land) {
+    lines.push('Land comparison source: '+land.sourceUrl);
+    for (const p of state.lotPeers) lines.push(['Property '+p.id,p.address,'Land '+amount(p.land),'Market '+amount(p.market)].filter(Boolean).join(' · '));
+  }
+  if (!estimate.available) lines.push(...planText(state,hostedDistricts));
   if (state.mode === 'live') {
     const dated = state.datedEvidence;
     if (dated.status === 'verified') {
@@ -956,7 +1089,12 @@ function renderSummary() {
   feedback.setAttribute('role','status');
   cover.append(group(button('Print / Save PDF',() => window.print(),'button'),button('Copy packet',() => copyText(summaryText(),feedback)),
     button('Add or edit notice details',renderForm,'text-button')),feedback);
-  section.append(cover,worksheetSection(),timelineSection(),reportSection());
+  const freshness = element('p','','muted freshness');
+  freshness.setAttribute('role','status');
+  freshness.dataset.freshness = '';
+  section.append(cover,freshness,annualPlan(),worksheetSection());
+  if (state.saved) section.append(evidenceFiles(state));
+  section.append(timelineSection(),reportSection());
   const detailsBody = element('div');
   detailsBody.dataset.technicalDetails = '';
   detailsBody.append(technicalDetails());
@@ -991,7 +1129,7 @@ function renderSummary() {
     const printText = element('p',statement,'print-only');
     const copyStatus = element('span','','no-print');
     copyStatus.setAttribute('role','status');
-    editor.addEventListener('input',e => {state.statement=e.target.value; printText.textContent=state.statement;});
+    editor.addEventListener('input',e => {state.statement=e.target.value; printText.textContent=state.statement; persist();});
     const statementBlock = sectionTitle('Statement for your review','Check every fact against your supporting documents before submitting.');
     statementBlock.append(editor, printText, group(button('Copy statement',() => copyText(state.statement,copyStatus))),copyStatus);
     section.append(statementBlock);
@@ -1002,13 +1140,14 @@ function renderSummary() {
   const sourceList = element('ul');
   for (const [url,label] of official) {
     const item = element('li');
-    item.append(link(label+' ↗',url),element('small',url,'print-only'));
+    item.append(link(label+' ↗',url));
     sourceList.append(item);
   }
   sources.append(sourceList);
   section.append(disclosure('Official records and filing',sources));
   section.append(group(button('Back to property',renderRecord,'text-button'),button('Start over',backToLookup,'text-button')));
   results.replaceChildren(section);
+  refreshStatus();
   focusSection(section.querySelector('h1'));
 }
 
@@ -1016,9 +1155,10 @@ year.value = String(defaultReviewYear);
 lookup.addEventListener('submit',search);
 lookup.addEventListener('input',() => { address.setCustomValidity(''); reset(); });
 year.addEventListener('input',reset);
-document.querySelector('#demo-button').addEventListener('click', () => startParcel(demoHome,'demo',2026));
+document.querySelector('#demo-button').addEventListener('click', () => startParcel(demoHome,'demo',defaultReviewYear));
 document.querySelector('#manual-button').addEventListener('click',startManual);
 markStep(1);
+offerSavedHome(true);
 
 loadSources().then(sources => {
   const container = document.querySelector('#sources');
@@ -1040,3 +1180,18 @@ window.addEventListener('afterprint', () => {
   for (const section of printDisclosures) section.open = false;
   printDisclosures = [];
 });
+
+function updateSeason() {
+  const selected = Number(year.value);
+  const {filing} = buildProtestTimeline({year:selected});
+  document.querySelector('.season').hidden = !filing || filing.passed;
+  if (!filing) return;
+  document.querySelector('#season-title').textContent = 'Your '+selected+' timeline';
+  document.querySelector('#season-date').textContent = filing.label.replace(', '+selected,'');
+}
+document.querySelector('#calendar').addEventListener('click',()=>{
+  const data = calendarFor({year:Number(year.value)});
+  if (data) download(new Blob([data],{type:'text/calendar;charset=utf-8'}),'LoPro-'+year.value+'.ics');
+});
+year.addEventListener('input',updateSeason);
+updateSeason();

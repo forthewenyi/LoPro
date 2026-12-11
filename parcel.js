@@ -182,3 +182,11 @@ export async function findComparables(subject) {
   return Array.from(candidates.values()).sort((a,b) => a.score - b.score || a.parcel.id.localeCompare(b.parcel.id))
     .slice(0,3).map(candidate => candidate.parcel);
 }
+
+// Addresses are for finding the properties on TCAD. Only the dated roll
+// supplies the comparison values. Never join undated GIS dollar amounts.
+export async function peerAddresses(ids) {
+  if (!ids.length || ids.length > 40 || ids.some(id => !/^\d{1,16}$/.test(id))) return new Map();
+  const rows = await fetchRows('PROP_ID IN ('+ids.join(',')+')', 100);
+  return new Map(rows.map(fromAttributes).map(p => [p.id, p.address.replace(/\b(PATH|RD|DR|LN|ST|CT|CV|WAY) \1$/i,'$1')]));
+}

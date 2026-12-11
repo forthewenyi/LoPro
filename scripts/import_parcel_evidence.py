@@ -17,7 +17,7 @@ import re
 import tempfile
 from zipfile import ZipFile
 
-from import_appraisal_roll import YEAR, read_houses, text
+from import_appraisal_roll import YEAR, excluded_property, read_houses, text
 
 SOURCE_ID = 'tcad_2026_supp_dec'
 FIELDS = (
@@ -28,22 +28,20 @@ FIELDS = (
 )
 
 
-def property_records(archive):
+def property_records(archive, tax_year=YEAR):
     records = {}
     seen = set()
     blocked = set()
     with archive.open('PROP.TXT') as stream:
         for line in stream:
-            if len(line) < 4860 or int(line[17:22]) != YEAR:
+            if len(line) < 4860 or int(line[17:22]) != tax_year:
                 raise ValueError('Unexpected fixed-width property format or tax year')
             pid = int(line[:12])
             if pid in seen:
                 blocked.add(pid)
                 continue
             seen.add(pid)
-            flags = line[989:991] + line[2568:2570] + line[4858:4860]
-            if (flags.strip(b' F') or line[34:36].strip() == b'D' or line[678:679] == b'T'
-                    or int(line[679:691].strip() or b'0') != 0):
+            if excluded_property(line) or int(line[679:691].strip() or b'0') != 0:
                 continue
             if line[12:17].strip() != b'R' or line[2731:2741].strip() != b'A1' or line[2741:2751].strip() != b'A1':
                 continue
@@ -56,7 +54,7 @@ def property_records(archive):
             market, appraised = int(line[4213:4227]), int(line[1915:1930])
             land = int(line[1795:1810]) + int(line[1810:1825])
             assessed = int(line[1945:1960])
-            hs = {b'T': 'true', b'F': 'false'}.get(line[2608:2609])
+            hs = {b'T': True, b'F': False}.get(line[2608:2609])
             if market <= 0 or appraised <= 0 or land <= 0 or assessed < 0:
                 continue
             records[pid] = (sub, hood, market, appraised, assessed, hs, land)
@@ -65,12 +63,12 @@ def property_records(archive):
     return records
 
 
-def land_segments(archive, properties, houses):
+def land_segments(archive, properties, houses, tax_year=YEAR):
     segments = {}
     seen = set()
     with archive.open('LAND_DET.TXT') as stream:
         for line in stream:
-            if len(line) < 199 or int(line[12:16]) != YEAR:
+            if len(line) < 199 or int(line[12:16]) != tax_year:
                 raise ValueError('Unexpected land detail format or year')
             pid = int(line[:12])
             if pid not in houses:
@@ -117,13 +115,10 @@ def cohort_summaries(frequencies):
     return by_tier
 
 
-def export(archive, destination):
-    header = archive.read('APPR_HDR.TXT')
-    if header[:10] != b'12/01/2026' or header[56:60] != b'2026' or header[174:184].strip() != b'8.0.0.33':
-        raise ValueError('Expected the December 2026 TCAD supplemental roll, format 8.0.0.33.')
-    properties = property_records(archive)
-    houses = read_houses(archive, properties)
-    segments = land_segments(archive, properties, houses)
+def land_records(archive, tax_year, source_id, include_peers=False):
+    properties = property_records(archive, tax_year)
+    houses = read_houses(archive, properties, tax_year)
+    segments = land_segments(archive, properties, houses, tax_year)
     if not segments:
         raise ValueError('The archive contained no qualifying lots.')
     frequencies = defaultdict(Counter)
@@ -131,17 +126,37 @@ def export(archive, destination):
         prop = properties[pid]
         frequencies[prop[:2] + segment][prop[-1]] += 1
     stats = {key: cohort_summaries(freq) for key, freq in frequencies.items()}
-    writer = csv.writer(destination, lineterminator='\n')
-    writer.writerow(FIELDS)
-    grouped = 0
+    groups = defaultdict(list)
+    if include_peers:
+        for pid in sorted(segments):
+            prop = properties[pid]
+            key = prop[:2] + segments[pid]
+            if 1 <= stats[key][prop[-1]][0] <= 40:
+                groups[key].append((pid, prop[-1], prop[2]))
     for pid in sorted(segments):
         sub, hood, market, appraised, assessed, hs, land = properties[pid]
         method, land_class, sqft = segments[pid]
-        summary = stats[sub, hood, method, land_class, sqft][land]
-        writer.writerow((pid, YEAR, sub, hood, method, land_class, sqft, land, market,
-                         appraised, assessed, hs, *summary, SOURCE_ID))
-        grouped += bool(summary[0])
-    return len(segments), grouped
+        key = (sub, hood, method, land_class, sqft)
+        peers = [item for item in groups.get(key, ()) if item[0] != pid]
+        row = (pid, tax_year, sub, hood, method, land_class, sqft, land, market,
+               appraised, assessed, hs, *stats[key][land], source_id)
+        yield dict(zip(FIELDS, row)), peers
+
+
+def export(archive, destination):
+    header = archive.read('APPR_HDR.TXT')
+    if header[:10] != b'12/01/2026' or header[56:60] != b'2026' or header[174:184].strip() != b'8.0.0.33':
+        raise ValueError('Expected the December 2026 TCAD supplemental roll, format 8.0.0.33.')
+    writer = csv.DictWriter(destination, FIELDS, lineterminator='\n')
+    writer.writeheader()
+    total = grouped = 0
+    for row, _ in land_records(archive, YEAR, SOURCE_ID):
+        if row['homestead_applied'] is not None:
+            row['homestead_applied'] = str(row['homestead_applied']).lower()
+        writer.writerow(row)
+        total += 1
+        grouped += bool(row['peer_count'])
+    return total, grouped
 
 
 def main():

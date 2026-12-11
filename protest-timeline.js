@@ -18,7 +18,7 @@ function dateFromISO(value) {
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0,10) === value ? date : null;
 }
 
-function austinToday() {
+export function austinToday() {
   const parts = new Intl.DateTimeFormat('en-US', {
     timeZone:'America/Chicago',year:'numeric',month:'2-digit',day:'2-digit',
   }).formatToParts(new Date());
@@ -69,12 +69,12 @@ export function buildProtestTimeline({year,mailedDate='',deadline='',hearingDate
   const afterMail = mailed && shift(mailed,30);
   const ordinary = nextBusinessDay(afterMail > may15 ? afterMail : may15);
   const fileBy = printed || ordinary;
-  const dateConflict = printed && printed < ordinary;
+  const dateConflict = Boolean(printed && (printed < ordinary || (mailed && +printed !== +ordinary)));
   const deadlineStatus = printed ? 'From your notice' : mailed ? 'Calculated from mailing' : 'Planning date';
   const filingDetail = [
     wrongNotice ? 'A date you entered is invalid or predates this review year. Check the notice year and dates.' : '',
     printed ? 'Use the printed deadline you entered.' :
-      'The ordinary deadline is the later of May 15 and 30 calendar days after the district mails your notice.',
+      'The ordinary deadline is the later of May 15 and 30 calendar days after the district mails your notice. For an electronic notice, use the district’s delivery date.',
     'A weekend or legal holiday moves the ordinary deadline to the next regular business day.',
     dateConflict ? 'The printed and calculated dates differ. Contact the district promptly to verify the earlier date before relying on an extension.' :
       printed ? 'Check the mailing date and confirm any special deadline with the district.' :
@@ -101,5 +101,12 @@ export function buildProtestTimeline({year,mailedDate='',deadline='',hearingDate
     {title:'Check the final tax bill',when:'October '+year+' or later (expected)',status:'Awaiting the bill',
       detail:'When the tax office issues your bill, compare its final taxable values and exemptions with your records. Check the payment deadline directly on the bill.'},
   ];
-  return {steps,sources};
+  return {
+    steps,sources,
+    filing: {
+      iso:fileBy.toISOString().slice(0,10), label:label.format(fileBy), status:deadlineStatus,
+      conflict:dateConflict, passed:today > fileBy, daysLeft:(fileBy - today) / day,
+      reminderDate:dateConflict && ordinary < fileBy ? ordinary.toISOString().slice(0,10) : fileBy.toISOString().slice(0,10),
+    },
+  };
 }

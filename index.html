@@ -6,8 +6,9 @@
   <meta name="theme-color" content="#253e33">
   <meta name="description" content="Check your Travis County home against local appraisal records and see what evidence is worth reviewing.">
   <title>LoPro · Check your property appraisal</title>
-  <link rel="stylesheet" href="./styles.css?v=6">
-  <script type="module" src="./app.js?v=6"></script>
+  <link rel="icon" href="./icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./styles.css?v=7">
+  <script type="module" src="./app.js?v=7"></script>
 </head>
 <body>
   <a class="skip-link" href="#workspace">Skip to property check</a>
@@ -19,20 +20,35 @@
   </header>
   <main class="shell" id="workspace" tabindex="-1">
     <section id="lookup-panel" class="lookup-card" aria-labelledby="lookup-title">
-      <h1 id="lookup-title">Could I lower my property tax?</h1>
-      <p class="lead">Enter your address. LoPro checks county appraisals and exemptions, then prepares an evidence packet and shows when to act.</p>
+      <div class="intro">
+        <div>
+          <p class="eyebrow">Annual appraisal review</p>
+          <h1 id="lookup-title">Could I lower my <em>property tax?</em></h1>
+          <p class="lead">Check your home against county records, estimate potential savings and prepare a protest if the evidence supports it.</p>
+        </div>
+        <img src="./neighborhood.svg" width="530" height="306" alt="">
+      </div>
+      <div id="saved-home"></div>
       <form id="lookup-form">
-        <label for="address">Home address, including ZIP code</label>
+        <label for="address">Home address</label>
         <div class="search-row">
-          <input id="address" name="address" type="text" autocomplete="street-address" required maxlength="150" placeholder="Street address, city, TX ZIP">
+          <input id="address" name="address" type="text" autocomplete="street-address" required maxlength="150" placeholder="Street address, city, TX and ZIP code">
           <button class="button" type="submit">Check my property <span aria-hidden="true">→</span></button>
         </div>
       </form>
-      <details class="start-options">
-        <summary>Other ways to start</summary>
+      <div class="start-options">
         <div class="field year-field"><label for="year">Notice year</label><input id="year" name="year" form="lookup-form" type="number" min="1900" max="2100" value="2026" required></div>
         <div class="minor-actions"><button class="text-button" type="button" id="manual-button">Use my notice manually</button><button class="text-button" type="button" id="demo-button">See a fictional example</button></div>
-      </details>
+      </div>
+      <section class="season">
+        <div class="season-heading"><h2 id="season-title">Your review timeline</h2><button type="button" id="calendar" class="text-button calendar-link">Download calendar reminders</button></div>
+        <ol>
+          <li><strong>January 1</strong><span>Document your home’s condition</span></li>
+          <li><strong>Spring</strong><span>Check your appraisal notice</span></li>
+          <li><strong id="season-date"></strong><span>Plan to file by this date</span></li>
+        </ol>
+        <p>Check your notice for the exact deadline. A later mailing date may give you more time.</p>
+      </section>
     </section>
     <div id="results"></div>
     <noscript><p>Turn on JavaScript for the address check, or use the district’s <a href="https://traviscad.org/propertysearch">property search</a>.</p></noscript>

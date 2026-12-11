@@ -1,10 +1,10 @@
 import { supabasePublicConfig } from './supabase-public-config.js';
 
-const source = {
-  id: 'tcad_2026_supp_dec',
+export const legacyRoll = {
+  sourceId: 'tcad_2026_supp_dec',
   year: 2026,
-  label: 'TCAD 2026 Supplemental Appraisal Roll Export, December 2026',
-  url: 'https://traviscad.org/wp-content/largefiles/travis_SUPP%20337_2026_WEBSITE%20EXPORT_Renamed.zip',
+  sourceLabel: 'TCAD 2026 Supplemental Appraisal Roll Export, December 2026',
+  sourceUrl: 'https://traviscad.org/wp-content/largefiles/travis_SUPP%20337_2026_WEBSITE%20EXPORT_Renamed.zip',
 };
 const columns = [
   'property_id', 'tax_year', 'subdivision_code', 'neighborhood_code', 'land_method', 'land_class',
@@ -17,15 +17,16 @@ function count(n) {
   return Number.isSafeInteger(n) && n >= 0;
 }
 
-function parcelId(raw) {
+export function parcelId(raw) {
   if (typeof raw !== 'string' && typeof raw !== 'number') return null;
   const value = String(raw);
   return /^\d{1,16}$/.test(value) && count(Number(value)) && Number(value) > 0 ? String(Number(value)) : null;
 }
 
-function normalize(row, id, year) {
+export function normalizeLand(row, id, source) {
+  const { year, sourceId, sourceLabel, sourceUrl } = source;
   if (!row || columns.some(col => !Object.hasOwn(row, col)) ||
-      parcelId(row.property_id) !== id || row.tax_year !== year || row.source_id !== source.id) return null;
+      parcelId(row.property_id) !== id || row.tax_year !== year || row.source_id !== sourceId) return null;
   const textKeys = [row.subdivision_code, row.neighborhood_code, row.land_method, row.land_class];
   if (!textKeys.every(value => typeof value === 'string' && value.trim())) return null;
   if (![row.lot_sqft, row.land_value, row.market_value, row.appraised_value].every(n => count(n) && n > 0) ||
@@ -45,7 +46,7 @@ function normalize(row, id, year) {
     appraised: row.appraised_value, assessed: row.assessed_value, homesteadApplied: row.homestead_applied,
     peerCount: total, lowerCount: lower, equalCount: equal, higherCount: higher,
     medianLandValue: median, lowerTierValue: tier, lowerTierCount: frequency,
-    sourceId: source.id, sourceLabel: source.label, sourceUrl: source.url,
+    sourceId, sourceLabel, sourceUrl,
     // This export records appraisal facts. Group statistics are calculated
     // from its rows. A transaction, error or tax saving needs separate evidence.
     verification: {
@@ -59,13 +60,13 @@ export async function readCaseEvidence(subject, selectedYear) {
   const id = parcelId(subject?.id);
   const year = /^(?:19|20|21)\d{2}$/.test(String(selectedYear)) ? Number(selectedYear) : null;
   const base = {
-    year, rows: [], sourceUrl: year === source.year ? source.url : 'https://traviscad.org/publicinformation',
-    sourceLabel: year === source.year ? source.label : 'TCAD appraisal roll exports',
+    year, rows: [], sourceUrl: year === legacyRoll.year ? legacyRoll.sourceUrl : 'https://traviscad.org/publicinformation',
+    sourceLabel: year === legacyRoll.year ? legacyRoll.sourceLabel : 'TCAD appraisal roll exports',
   };
   if (!id || !year) {
     return { ...base, status: 'unavailable', reason: 'Confirm a parcel and tax year to look up its county evidence.' };
   }
-  if (year !== source.year) {
+  if (year !== legacyRoll.year) {
     return { ...base, status: 'empty', reason: 'This tax year is outside the published land comparison dataset.' };
   }
   const controller = new AbortController();
@@ -89,7 +90,7 @@ export async function readCaseEvidence(subject, selectedYear) {
     const data = await response.json();
     if (!Array.isArray(data) || data.length > 1) throw new Error('Unexpected response.');
     if (!data.length) return { ...base, status: 'empty', reason: 'This parcel has no published land comparison row for the selected year.' };
-    const row = normalize(data[0], id, year);
+    const row = normalizeLand(data[0], id, legacyRoll);
     if (!row) {
       return { ...base, status: 'unavailable', reason: 'The parcel or source fields could not be verified for this year.' };
     }

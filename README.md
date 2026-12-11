@@ -2,9 +2,18 @@
 
 [Open the live property tax checkup](https://wenyichen.work/LoPro/)
 
-Enter a Travis County home address and ZIP in **Check my property**. A unique address match opens the review. If several parcels match, select the ID on the notice. The report highlights what the county figures support and the next fact to verify. Expand **County records and comparison details** to inspect the underlying values. **Other ways to start** opens manual entry, the notice year and a fictional example.
+Enter a Travis County street address and ZIP in **Check my property**. If several parcels match, select the ID on the notice. The review shows potential annual savings, a filing date and the next thing to check. From October through December it defaults to the following year in Austin. Change **Notice year** to review another year.
 
-Choose **Prepare my case** to create a draft packet with the county evidence, a Form 50-132 worksheet, a tailored evidence request, and the documents still needed. Print or copy the packet. Add the notice mailing date, printed deadline and hearing date to update the protest timeline. Dates without a notice are planning estimates under the ordinary annual protest rules. A filing confirmation comes from the appraisal district after submission. Private notes remain in the current browser session.
+- **How we estimated this** shows before and after values, source year, rates and assumptions. Try a different dollar reduction without changing the filing worksheet. **Add or edit notice** accepts the actual proposed market value, net appraised value before exemptions, delivery and filing dates, evidence notes and any tax ceiling.
+- **Download calendar reminders** creates a one-year calendar file for the property condition date, appraisal notice, preparation, filing check and deadline. Import the file into your calendar. Replace the reminders if your notice changes the dates. Dates without a notice are planning estimates under ordinary Texas protest rules. No email or push service is connected.
+- **Save this home** remembers one parcel, its annual drafts and verified county records in IndexedDB. Return to LoPro in the same browser for an automatic recheck, or select **Refresh records**. Use the year selector to switch drafts. Add photos and PDFs up to 20 MB each. Choose **Saved on this browser** to erase the home and all years.
+- **Prepare my case** creates a draft packet with comparisons, a Form 50-132 worksheet, evidence request and timeline. Print or copy it for review. Photos and PDFs are separate exhibits. File with TCAD by the date on the notice and keep the confirmation. LoPro does not submit anything to TCAD.
+
+### Privacy and background updates
+
+Saving is optional. Private drafts and files stay on this browser and are never written to the public Supabase dataset. Any page on the same site origin can access IndexedDB. Use only a trusted device and site, keep original documents, and expect data loss if the browser clears storage. The feature does not provide encryption, account sync or backup. Address searches query county GIS by house number and ZIP. Public parcel IDs and cohort codes are used to look up records. Calendar files omit identifying details.
+
+The [weekly background refresh](docs/roll-refresh.md) can publish new, validated public TCAD supplements to Supabase Storage without LoPro being open. It requires GitHub Actions and a server-side repository secret. The site uses the original December 2026 release until the first publication. A supplemental roll can lag the spring notice, so enter your actual notice even when weekly refreshes are active. The county map has no tax year. Its values are never silently treated as a new notice.
 
 ## Run the website
 
@@ -14,11 +23,13 @@ The website uses HTML, CSS and browser JavaScript modules. It runs as static fil
 npm run dev
 ```
 
-Open <http://localhost:3000>. Search details and private evidence notes stay in the current session. A live address search sends parcel search terms to the public Travis County GIS service. Only the fictional sample belongs in screenshots, public demos and test fixtures.
+Open <http://localhost:3000>. Only the fictional sample belongs in public screenshots, demos and test fixtures.
+
+For the complete test suite, use Node 20+ and Python 3.9+. Run `npm ci --ignore-scripts` then `npm test`. The storage tests use fake-indexeddb. No database writes or live county calls are needed for these tests.
 
 ## Where the evidence comes from
 
-The GIS search identifies a parcel. The dated appraisal data comes from Travis Central Appraisal District’s **December 2026 supplemental roll**. The two exports answer different questions and have different eligibility requirements. [TCAD public information and export layouts](https://traviscad.org/publicinformation)
+The GIS search identifies a parcel. The initial dated appraisal data comes from Travis Central Appraisal District’s **December 2026 supplemental roll**. The two exports answer different questions and have different eligibility requirements. [TCAD public information and export layouts](https://traviscad.org/publicinformation)
 
 | Data source | Local release coverage | What it measures |
 |---|---:|---|
@@ -49,6 +60,10 @@ The public roll supplies deed dates and instrument references. Verified sale pri
 
 ## How to read the savings estimate
 
+The automatic estimate uses only a verified parcel with a dated assessment, known exemption status, an Austin ISD match and supported taxing units. It illustrates the most frequent lower land tier if present. Otherwise it models an example $10,000 reduction, limited to the market value. A value supported by the homeowner and a complete notice take precedence. A user-adjusted scenario changes the illustration only. The app lists all other eligible matching lots for cohorts of 1–40 when a full set can be verified.
+
+For the next year, the scenario holds the prior market value flat and assumes a continuing standard homestead where recorded. With no new improvements, the net baseline is at most 110% of the prior post-cap assessment for a continuing homestead. For the roll year itself the model uses that year's post-cap assessment. Both calculations assume no tax ceiling. If a ceiling applies, mark it in the statement calculator. Estimates stop when the inputs cannot support the model. A lower land tier does not establish the right value for a home or the chance of winning.
+
 - Estimates use the two projected taxable amounts for each taxing unit and the adopted rate per $100. The calculator shows the rate year, baseline, scenario and difference. A previous year’s rates can be used to model the next year.
 - The Austin preset includes Travis County, City of Austin, Central Health, Austin ISD and Austin Community College. Check each entity against the tax statement, add any missing district and edit amounts as needed. The standard general-homestead model omits special exemptions and individual tax ceilings. An unhandled ceiling leaves the estimate pending.
 - A lower market value can leave the bill unchanged if the cap keeps the taxable value the same. The county parcel layer has no explicit tax year or living area. Its current figures and nearby properties are leads for verification against dated records.
@@ -58,7 +73,7 @@ The public roll supplies deed dates and instrument references. Verified sale pri
 
 ## Supabase setup
 
-The live site reads the verified 261,573-row parcel evidence table, official county resources, and five 2026 taxing-unit rates from the LoPro Supabase project. The physical profiles are stored in its public reference bucket. Bundled copies of the resource and rate catalogs keep the review usable if those hosted reads fail. Address searches go directly to the county, and evidence notes remain in the current browser session.
+The live site reads the verified 261,573-row parcel evidence table, official county resources, and five 2026 taxing-unit rates from the LoPro Supabase project. The physical profiles are stored in its public reference bucket. Bundled copies of the resource and rate catalogs keep the review usable if those hosted reads fail. Address searches go directly to the county. Evidence notes stay in the current session unless you save the property locally.
 
 1. Run `npm run setup:supabase` from this repository on a machine with npm registry access. It installs the exact CLI dev dependency, initializes Supabase when necessary, and starts the Supabase plugin installer. Select Codex if the installer prompts for an agent. Commit the generated lockfile and Supabase configuration.
 2. For a new hosted project, run [sources.sql](supabase/schemas/sources.sql) and [austin_rates.sql](supabase/schemas/austin_rates.sql) in its SQL Editor. Both are already applied to the live LoPro project. Visitors have read-only access to the catalog fields through row-level security.

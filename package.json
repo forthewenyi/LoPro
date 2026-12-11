@@ -4,9 +4,11 @@
   "private": true,
   "scripts": {
     "setup:supabase": "sh scripts/setup-supabase.sh",
-    "dev": "python3 -m http.server 3000 --bind 127.0.0.1"
+    "dev": "python3 -m http.server 3000 --bind 127.0.0.1",
+    "test": "node --test && python3 -m unittest discover -s test -p \"test_*.py\""
   },
   "devDependencies": {
+    "fake-indexeddb": "6.2.4",
     "supabase": "3.6.0"
   },
   "type": "module"

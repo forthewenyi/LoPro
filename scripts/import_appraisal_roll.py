@@ -32,19 +32,24 @@ def text(field):
     return ' '.join(field.decode('cp1252', errors='replace').split())
 
 
-def read_properties(archive):
+def excluded_property(line):
+    # Test every owner's current, January 1, and appraisal privacy flags.
+    flags = line[989:991] + line[2568:2570] + line[4858:4860]
+    return bool(flags.strip(b' F') or line[34:36].strip() == b'D' or line[678:679] == b'T')
+
+
+def read_properties(archive, tax_year=YEAR):
     """Layout sheet Property. Keep only the physical situs and publicly displayable records."""
     records = {}
     blocked = set()
     expected_land = {}
     with archive.open('PROP.TXT') as source:
         for line in source:
-            if len(line) < 4860 or int(line[17:22]) != YEAR:
+            if len(line) < 4860 or int(line[17:22]) != tax_year:
                 raise ValueError('Unexpected property record format or year')
             pid = int(line[0:12])
             # Every owner row must be safe to publish. Never read owner names or mailing addresses.
-            privacy_flags = line[989:991] + line[2568:2570] + line[4858:4860]
-            if privacy_flags.strip(b' F') or line[34:36].strip() == b'D' or line[678:679] == b'T':
+            if excluded_property(line):
                 blocked.add(pid)
                 continue
             if line[12:17].strip() != b'R' or line[2731:2741].strip() != b'A1':
@@ -69,7 +74,7 @@ def read_properties(archive):
                 # Numeric ranges, undivided ownership, and unspecified lots need manual review.
                 lot = line[1745:1795].strip()
                 if (re.fullmatch(rb'(?:[A-Z]+|[0-9]+[A-Z]*|[0-9]+-[A-Z]+)', lot)
-                        and int(line[679:691] or b'0') == 0):
+                        and int(line[679:691].strip() or b'0') == 0):
                     expected_land[pid] = int(line[1795:1810]) + int(line[1810:1825])
             records[pid] = profile
     for pid in blocked:
@@ -77,13 +82,13 @@ def read_properties(archive):
     return records, expected_land
 
 
-def read_houses(archive, properties):
+def read_houses(archive, properties, tax_year=YEAR):
     """Layout sheet Improvement. Compare just a single, non-omitted one-family dwelling."""
     houses = {}
     excluded = set()
     with archive.open('IMP_INFO.TXT') as source:
         for line in source:
-            if int(line[12:16]) != YEAR:
+            if int(line[12:16]) != tax_year:
                 raise ValueError('Unexpected improvement record year')
             pid = int(line[:12])
             if pid not in properties or line[98:99] != b'N':
@@ -102,7 +107,7 @@ def read_houses(archive, properties):
     return houses
 
 
-def build_profiles(archive, properties, houses):
+def build_profiles(archive, properties, houses, tax_year=YEAR):
     """Use the floor-component area in IMP_DET; garage, HVAC and total gross area are excluded."""
     floors = {}
     excluded = set()
@@ -114,7 +119,7 @@ def build_profiles(archive, properties, houses):
             pid = int(line[:12])
             if houses.get(pid) != int(line[16:28]):
                 continue
-            if int(line[12:16]) != YEAR:
+            if int(line[12:16]) != tax_year:
                 raise ValueError('Unexpected improvement detail year')
             if component in AMBIGUOUS_COMPONENTS:
                 excluded.add(pid)
@@ -122,7 +127,7 @@ def build_profiles(archive, properties, houses):
             cls = text(line[75:85])
             year = int(line[85:89].strip() or b'0')
             area = float(line[93:108].strip() or b'0')
-            if not (cls and 1600 <= year <= YEAR and 0 < area < 100000 and area.is_integer()):
+            if not (cls and 1600 <= year <= tax_year and 0 < area < 100000 and area.is_integer()):
                 excluded.add(pid)
                 continue
             total, first_floor, main_year, main_cls = floors.get(pid, (0, False, year, cls))
@@ -139,12 +144,12 @@ def build_profiles(archive, properties, houses):
     return profiles
 
 
-def append_land(archive, profiles, expected_land):
+def append_land(archive, profiles, expected_land, tax_year=YEAR):
     """Read a single residential land segment; check its market value against the property total."""
     single = {}
     with archive.open('LAND_DET.TXT') as source:
         for line in source:
-            if len(line) < 199 or int(line[12:16]) != YEAR:
+            if len(line) < 199 or int(line[12:16]) != tax_year:
                 raise ValueError('Unexpected land detail format or year')
             pid = int(line[:12])
             if pid not in profiles or not expected_land.get(pid):
@@ -206,18 +211,22 @@ def candidate_ids(row, index):
     return [other_id for _, other_id in nsmallest(3, scores)]
 
 
-def write_shards(profiles, index, directory):
+def write_shards(profiles, index, directory, land_entries=None):
+    land_entries = land_entries or {}
     counts = Counter()
     ids_by_shard = [[] for _ in range(256)]
-    for pid in sorted(profiles):
+    for pid in sorted(profiles.keys() | land_entries.keys()):
         ids_by_shard[pid % 256].append(pid)
     for bucket, ids in enumerate(ids_by_shard):
         shard = {}
         for pid in ids:
-            row = profiles[pid]
-            comps = candidate_ids(row, index)
-            counts[len(comps)] += 1
-            shard[pid] = {'s': row, 'c': comps}
+            entry = dict(land_entries.get(pid, {}))
+            if pid in profiles:
+                row = profiles[pid]
+                comps = candidate_ids(row, index)
+                counts[len(comps)] += 1
+                entry.update(s=row, c=comps)
+            shard[pid] = entry
         with (directory / f'{bucket:02x}.json').open('w', encoding='utf-8') as out:
             json.dump(shard, out, ensure_ascii=False, separators=(',', ':'))
             out.write('\n')
