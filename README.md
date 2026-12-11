@@ -32,7 +32,7 @@ The live site reads two public catalogs from the LoPro Supabase project. One pro
 1. Run `npm run setup:supabase` from this repository on a machine with npm registry access. It installs the exact CLI dev dependency, initializes Supabase when necessary, and starts the Supabase plugin installer. Select Codex if the installer prompts for an agent. Commit the generated lockfile and Supabase configuration.
 2. For a new hosted project, run [sources.sql](supabase/schemas/sources.sql) and [austin_rates.sql](supabase/schemas/austin_rates.sql) in its SQL Editor. Both are already applied to the live LoPro project. Visitors have read-only access to the catalog fields through row-level security.
 3. Open **Connect** in that project. Set its public project URL and its `sb_publishable_` key in [supabase-public-config.js](supabase-public-config.js). This static file is public. Keep all secret keys, database passwords, and homeowner documents outside the repository.
-4. If using the CLI with the hosted project, run `npx supabase login`, then `npx supabase link --project-ref YOUR_PROJECT_REF`. To use the dev plugin’s MCP tools, complete Supabase's separate authorization prompt in Codex.
+4. If using the CLI with the hosted project, run `npx supabase login`, then `npx supabase link --project-ref YOUR_PROJECT_REF`. For read-only Codex access to LoPro, open this repository as a trusted project and run `./scripts/connect-lopro-mcp.command` on your Mac. Select the LoPro organization in the browser and approve the requested access. In a fresh project chat, ask Codex to count the rows in `public.tax_rates` using the `lopro` MCP connection. The expected result is five.
 
 ## Publication
 
