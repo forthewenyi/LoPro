@@ -240,3 +240,25 @@ summary { cursor: pointer; font-weight: 650; }
   .report-details { break-inside: auto; margin-block: 4pt; }
   .report-details::details-content { display: contents; content-visibility: visible; }
 }
+
+.next-step .support-link { display: inline-block; margin: 12px 0 0 16px; font-size: .89rem; }
+.packet-cover h1 { font-size: clamp(2.2rem, 5vw, 3.65rem); scroll-margin-block-start: 2rem; }
+.packet-cover { margin-bottom: 28px; }
+.case-worksheet { margin: 24px 0; }
+.case-worksheet .worksheet-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px 20px; }
+.worksheet-fields > div { border-top: 1px solid var(--rule); padding-top: 9px; }
+.packet-documents, .request-text { margin: 18px 0; }
+.request-text { background: var(--tint); border-left: 3px solid var(--forest); padding: 12px 16px; }
+.case-timeline { margin: 8px 0 18px; }
+.case-timeline li { padding: 8px 0 12px 6px; }
+.case-timeline p { margin: 4px 0; }
+.timeline-date { color: var(--forest); font-weight: 650; font-size: .9rem; }
+.timeline-sources { display: flex; flex-wrap: wrap; gap: 8px 16px; font-size: .85rem; }
+@media (max-width: 520px) {
+  .case-worksheet .worksheet-fields { grid-template-columns: 1fr; }
+  .next-step .support-link { margin-left: 0; display: block; }
+}
+@media print {
+  .case-timeline li, .worksheet-fields > div, .request-text { break-inside: avoid; }
+  .packet-cover h1 { font-size: 23pt; }
+}

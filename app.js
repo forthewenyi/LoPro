@@ -4,6 +4,7 @@ import { assessReview, estimateTaxSavings } from './review.js';
 import { loadSources } from './sources.js';
 import { austinRateRows, buildAustinScenario, rateSource } from './austin-rates.js?v=2';
 import { loadAustinRates } from './hosted-rates.js';
+import { buildProtestTimeline } from './protest-timeline.js';
 
 const lookup = document.querySelector('#lookup-form');
 const panel = document.querySelector('#lookup-panel');
@@ -14,6 +15,8 @@ const currency = new Intl.NumberFormat('en-US', {
   style: 'currency', currency: 'USD', minimumFractionDigits: 0, maximumFractionDigits: 2,
 });
 const countySearch = 'https://traviscad.org/propertysearch';
+const filingPortal = 'https://traviscad.org/portal';
+const protestForm = 'https://comptroller.texas.gov/forms/50-132.pdf';
 const countyProtests = 'https://traviscad.org/protests';
 const countyExemptions = 'https://traviscad.org/homesteadexemptions';
 const evidenceGuide = 'https://comptroller.texas.gov/taxes/property-tax/docs/96-1425.pdf#page=36';
@@ -128,7 +131,7 @@ function newInput(taxYear, sample = false) {
     noticeMarket: sample ? 420000 : null, noticeCapped: sample ? 380000 : null,
     requestedValue: sample ? 370000 : null, issue: sample ? 'record' : '',
     evidence: sample ? 'The fictional 2026 notice lists 2,200 sq ft. The sample floor plan dated January 2026 shows 2,050 sq ft of living area.' : '',
-    deadline: '',
+    deadline:'', mailedDate:'', hearingDate:'',
   };
 }
 
@@ -345,6 +348,8 @@ function updateDatedEvidence() {
   if (technical) technical.replaceChildren(technicalDetails());
   const report = results.querySelector('[data-property-report]');
   if (report) showReport(report);
+  const worksheet = results.querySelector('[data-case-worksheet]');
+  if (worksheet) displayWorksheet(worksheet);
   const dated = results.querySelector('[data-dated-evidence]');
   if (!technical && dated) showDatedEvidence(dated);
 }
@@ -458,11 +463,12 @@ function propertyReport() {
 
 function showReport(target) {
   const report = propertyReport();
-  const hadFocus = target.querySelector('h1') === document.activeElement;
+  const focusedTitle = target.querySelector('h1');
+  const hadFocus = focusedTitle && focusedTitle === document.activeElement;
   const main = element('div','','report-verdict');
   const estimate = estimateTaxSavings(state.savings);
   const label = state.mode === 'demo' ? 'Fictional example' : state.mode === 'manual' ? 'Manual property review' : 'Property check';
-  main.append(element('p',label + ' · ' + state.year + ' review','eyebrow'),element('h1',report.title),
+  main.append(element('p',label + ' · ' + state.year + ' review','eyebrow'),element(state.stage === 'summary' ? 'h2' : 'h1',report.title),
     element('p', [state.parcel.address,state.parcel.zip].filter(Boolean).join(' · '),'report-address'));
   const projectionYear = state.savings.upcomingYear || state.year;
   const impact = estimate.available ? (state.mode === 'demo' ? 'Fictional example' : 'From your statement inputs') + ' · ' +
@@ -474,8 +480,10 @@ function showReport(target) {
   main.append(element('p',yearNote+impact,'impact-line'));
   const next = element('div','','next-step');
   next.append(element('h2','Your next step'),element('p',report.next));
-  if (state.stage === 'record') next.append(state.mode === 'live' ? link(report.action,report.actionUrl,'button no-print') :
-    button(report.action,renderForm,'button no-print'));
+  if (state.stage === 'record') {
+    next.append(button('Prepare my case',renderSummary,'button no-print'));
+    if (state.mode === 'live') next.append(link(report.action,report.actionUrl,'support-link'));
+  }
   const checks = element('div','','checks');
   for (const check of report.checks) {
     const section = element('section','','strategy-check');
@@ -515,6 +523,89 @@ function technicalDetails() {
   return body;
 }
 
+function timeline() {
+  return buildProtestTimeline(state.inputs);
+}
+
+function timelineSection() {
+  const plan = timeline();
+  const list = element('ol','','case-timeline');
+  for (const step of plan.steps) {
+    const item = element('li');
+    item.append(element('h3',step.title),element('p',step.when+' · '+step.status,'timeline-date'),element('p',step.detail));
+    list.append(item);
+  }
+  const links = element('div','','timeline-sources');
+  for (const source of plan.sources) links.append(link(source.label+' ↗',source.url));
+  return disclosure(state.year+' protest timeline',list,links);
+}
+
+function casePaperwork() {
+  const i = state.inputs;
+  const land = landRecord();
+  const dated = state.datedEvidence;
+  const own = state.parcel;
+  const selected = issueOptions.find(([id]) => id && id === i.issue);
+  const fields = [
+    ['Tax year',String(state.year)],['Appraisal district','Travis Central Appraisal District'],
+    ['Property address',[own.address,own.zip].filter(Boolean).join(' ')],
+    ['County property ID',own.id || 'Copy from your notice'],
+    ['Grounds you selected',selected ? selected[1] : 'Choose any grounds your current-year evidence supports on the official form.'],
+    ['Proposed market value on your notice',i.noticeMarket == null ? 'Add from your notice' : amount(i.noticeMarket)],
+    ['Your opinion of value',i.requestedValue == null ? 'Leave open until the evidence supports an amount.' : amount(i.requestedValue)+' (homeowner-entered)'],
+  ];
+  const missing = [];
+  if (i.noticeMarket == null) missing.push('Your '+state.year+' Notice of Appraised Value, including the proposed value, mailing date and protest deadline.');
+  else if (!i.mailedDate || !i.deadline) missing.push('The mailing date and deadline from your '+state.year+' notice.');
+  if (land?.lowerCount > 0) missing.push('The district’s land worksheets and site adjustments explaining the difference among equal-size lots.');
+  if (!i.evidence || !i.issue) missing.push('A dated document supporting the issue you choose, such as a floor plan, repair estimate or closed-sale record.');
+  else missing.push('Attach the original document described in your note and identify the page or photo that supports the disputed fact.');
+  missing.push('Your name, mailing address, contact details and signature on the official filing form.');
+  const subject = own.address + (own.id ? ' (property '+own.id+')' : '');
+  const questions = ['Please provide the property record and the comparable properties, adjustments and calculations used to value '+subject+' for '+state.year+'.'];
+  if (land?.lowerCount > 0) questions.push('In the '+land.year+' roll, '+land.lowerCount+(land.lowerCount === 1 ? ' other matching lot has' : ' other matching lots have')+
+    ' a lower land value than mine. Please explain the site factors used for these properties.');
+  else if (dated.status === 'verified') questions.push('Please provide the measurements and features used for the recorded '+areaLabel(dated.subject.area)+' of living area.');
+  if (i.issue === 'market') questions.push('Please include the sale dates, verified closing prices and adjustments for the sales relied on.');
+  return {fields,missing,request:questions.join(' ')};
+}
+
+function displayWorksheet(node) {
+  const paperwork = casePaperwork();
+  const fields = element('dl','','worksheet-fields');
+  for (const [name,value] of paperwork.fields) {
+    const row = element('div');
+    row.append(element('dt',name),element('dd',value));
+    fields.append(row);
+  }
+  const list = element('ul');
+  for (const item of paperwork.missing) list.append(element('li',item));
+  const furnishing = element('div','','packet-documents');
+  furnishing.append(element('h3','Documents and details to add'),list);
+  const request = sectionTitle('Draft evidence request','Use this wording when you request the district’s evidence. Review it before sending.');
+  request.append(element('p',paperwork.request,'request-text'));
+  node.replaceChildren(heading('Filing worksheet','Use these entries to complete the district’s online filing or the Property Owner’s Notice of Protest (Form 50-132).'),
+    fields,furnishing,request,group(link('Open official Form 50-132 (PDF) ↗',protestForm),link('Open Travis County’s filing portal ↗',filingPortal)));
+}
+
+function worksheetSection() {
+  const node = element('section','','case-worksheet');
+  node.dataset.caseWorksheet = '';
+  displayWorksheet(node);
+  return node;
+}
+
+function appendixText() {
+  const paperwork = casePaperwork();
+  const plan = timeline();
+  const sections = ['Draft filing worksheet',...paperwork.fields.map(([k,v])=>k+' — '+v),
+    'Documents and details to add',...paperwork.missing,'Draft evidence request',paperwork.request,
+    'Official Form 50-132: '+protestForm,'Official filing portal: '+filingPortal,'District filing instructions: '+countyProtests,state.year+' protest timeline'];
+  for (const item of plan.steps) sections.push(item.title+' — '+item.when+' · '+item.status+'. '+item.detail);
+  for (const source of plan.sources) sections.push(source.label+' — '+source.url);
+  return sections;
+}
+
 function renderRecord() {
   state.stage = 'record';
   markStep(2);
@@ -525,13 +616,13 @@ function renderRecord() {
   const optional = disclosure('County records and comparison details',detailsBody);
   const feedback = element('div','','no-print');
   feedback.setAttribute('role','status');
-  card.append(reportSection(),optional);
+  card.append(reportSection(),timelineSection(),optional);
   if (state.mode === 'demo' || estimateTaxSavings(state.savings).available) {
     card.append(disclosure(state.mode === 'demo' ? 'Sample statement-based savings' : 'Statement-based savings',savingsPanel(state.savings)));
   }
   card.append(group(button('Print / Save PDF',() => window.print(),'text-button'),
     button('Copy property check',() => copyText(summaryText(),feedback),'text-button'),
-    button('Add notice details',renderForm,'text-button'),button('Change property',backToLookup,'text-button')),feedback);
+    button('Change property',backToLookup,'text-button')),feedback);
   results.replaceChildren(card);
   focusSection(card.querySelector('h1'));
 }
@@ -742,27 +833,28 @@ function renderForm() {
       scenario.dispatchEvent(new Event('notice-input-changed'));
   });
   form.append(identity());
-  form.append(sectionTitle('Add details from your notice', 'Use the notice or statement for ' + state.year + '. Leave figures blank if you cannot verify them.'));
-  form.append(
-    control('Homestead exemption on your dated record','homestead','select',inputs.homestead,{choices:homesteadOptions}),
-    tick('I own this home and occupy it as my primary residence.','ownerOccupies',inputs.ownerOccupies),
-  );
-  const amounts = element('div','','grid-2');
-  amounts.append(
-    control('Market value on notice ($)','noticeMarket','number',inputs.noticeMarket,moneyField),
-    control('Net appraised value before exemptions ($)','noticeCapped','number',inputs.noticeCapped,moneyField),
-    control('Value you can support, if known ($)','requestedValue','number',inputs.requestedValue,moneyField),
-    control('Deadline printed on notice (optional)','deadline','date',inputs.deadline),
-  );
-  form.append(amounts, control('Reason to review','issue','select',inputs.issue,{choices:issueOptions}),
+  form.append(sectionTitle('Add what you have', 'The county evidence is already in your packet. Leave these fields blank until your '+state.year+' notice or supporting document is available.'));
+  const dates = element('div','','grid-2');
+  const afterJan = {min:state.year+'-01-01'};
+  dates.append(control('Date the district mailed your notice','mailedDate','date',inputs.mailedDate,afterJan),
+    control('Deadline printed on your notice','deadline','date',inputs.deadline,afterJan));
+  form.append(control('Proposed market value on your notice ($)','noticeMarket','number',inputs.noticeMarket,moneyField),dates,
+    control('Reason to review','issue','select',inputs.issue,{choices:issueOptions}),
     control('Supporting document and specific fact','evidence','textarea',inputs.evidence,{
-      rows:3,maxlength:3000,placeholder:'Example: my dated floor plan shows a different living area than the appraisal notice.',
+      rows:3,maxlength:3000,placeholder:'Example: My dated floor plan lists 2,050 sq ft. My appraisal notice lists 2,200 sq ft.',
     }));
+  const extra = element('div','','grid-2');
+  extra.append(control('Net appraised value before exemptions ($)','noticeCapped','number',inputs.noticeCapped,moneyField),
+    control('Value you can support, if known ($)','requestedValue','number',inputs.requestedValue,moneyField),
+    control('Hearing date from your hearing notice','hearingDate','date',inputs.hearingDate,afterJan),
+    control('Homestead exemption on your dated record','homestead','select',inputs.homestead,{choices:homesteadOptions}),
+    tick('I own this home and occupy it as my primary residence.','ownerOccupies',inputs.ownerOccupies));
   const checklist = element('div');
   checklist.append(evidenceChecklist(inputs.issue));
   form.elements.issue.addEventListener('change',event => checklist.replaceChildren(evidenceChecklist(event.target.value)));
-  form.append(disclosure('Documents for this issue',checklist),disclosure('Calculate savings from my tax statement',scenario));
-  const submit = element('button','Save details and review','button');
+  form.append(disclosure('Additional notice, exemption and hearing details',extra),
+    disclosure('Documents for this issue',checklist),disclosure('Calculate savings from my tax statement',scenario));
+  const submit = element('button','Update my draft packet','button');
   submit.type = 'submit';
   form.append(group(submit,button('Back to property', () => { captureInputs(); renderRecord(); })));
   function captureInputs() {
@@ -770,6 +862,7 @@ function renderForm() {
       year:state.year,homestead:form.elements.homestead.value,ownerOccupies:form.elements.ownerOccupies.checked,
       noticeMarket:numberFrom(form,'noticeMarket'),noticeCapped:numberFrom(form,'noticeCapped'),requestedValue:numberFrom(form,'requestedValue'),
       issue:form.elements.issue.value,evidence:form.elements.evidence.value.trim(),deadline:form.elements.deadline.value,
+      mailedDate:form.elements.mailedDate.value,hearingDate:form.elements.hearingDate.value,
     };
     const nextStatement = assessReview(state.inputs).statement;
     if (state.generatedStatement !== nextStatement) state.statement = null;
@@ -788,10 +881,11 @@ function summaryText() {
   const findings = assessReview(state.inputs);
   const estimate = estimateTaxSavings(state.savings);
   const lines = [
-    'LoPro annual property tax review · ' + state.year, state.parcel.address,
+    'LoPro draft protest packet · ' + state.year, state.parcel.address,
     state.mode === 'demo' ? 'FICTIONAL EXAMPLE' : state.mode === 'manual' ? 'Homeowner-entered property' : 'County property ID ' + state.parcel.id,
   ];
   const report = propertyReport();
+  lines.push('Prepared for homeowner review. Filing and signature are completed separately with the district.');
   lines.push(report.title, 'Your next step: '+report.next);
   if (state.mode === 'live') lines.push(report.actionUrl);
   for (const check of report.checks) lines.push(check.label+' · '+check.status,...check.lines);
@@ -830,7 +924,7 @@ function summaryText() {
   if (state.inputs.issue) lines.push('Evidence checklist:', ...checklistItems(state.inputs.issue));
   if (state.statement != null) lines.push(state.statement);
   if (state.inputs.deadline) lines.push('Deadline from homeowner’s notice: '+state.inputs.deadline);
-  lines.push('Official filing instructions: '+countyProtests);
+  lines.push(...appendixText());
   return lines.filter(Boolean).join('\n\n');
 }
 
@@ -853,7 +947,16 @@ function renderSummary() {
   markStep(4);
   const findings = assessReview(state.inputs);
   const section = element('section','','card print-summary');
-  section.append(reportSection(),heading('Your notice review','Prepared '+dateLabel(new Date())+' for tax year '+state.year+'.'));
+  const cover = element('header','','packet-cover');
+  cover.append(element('p',state.mode === 'demo' ? 'FICTIONAL EXAMPLE' : 'Prepared for homeowner review','eyebrow'),
+    element('h1','Your '+state.year+' draft protest packet'),
+    element('p',state.parcel.address+' · Prepared '+dateLabel(new Date())),
+    element('p','Your evidence, filing worksheet and timeline are ready to review. You can add your notice when it arrives. Filing and signing take place separately with the district.','muted'));
+  const feedback = element('div','','no-print');
+  feedback.setAttribute('role','status');
+  cover.append(group(button('Print / Save PDF',() => window.print(),'button'),button('Copy packet',() => copyText(summaryText(),feedback)),
+    button('Add or edit notice details',renderForm,'text-button')),feedback);
+  section.append(cover,worksheetSection(),timelineSection(),reportSection());
   const detailsBody = element('div');
   detailsBody.dataset.technicalDetails = '';
   detailsBody.append(technicalDetails());
@@ -862,7 +965,7 @@ function renderSummary() {
   const decision = element('section','','notice');
   decision.append(element('h3',findings.action),element('p',findings.reason),
     element('p',findings.nextStep),element('p',findings.impact,'muted'));
-  section.append(decision);
+  if (state.inputs.issue || state.inputs.homestead !== 'unknown' || state.inputs.noticeMarket != null || state.inputs.evidence) section.append(decision);
   if (estimateTaxSavings(state.savings).available) {
     const assumptions = sectionTitle('Projection inputs', 'Taxable amounts before and after the modeled change, using the same adopted rate for each unit.');
     const list = element('ul');
@@ -894,7 +997,7 @@ function renderSummary() {
     section.append(statementBlock);
   }
   const sources = sectionTitle('Official records and filing');
-  const official = [[countyExemptions,'Homestead eligibility'],[countyProtests,'Protest instructions'],[taxOffice,'Official tax statement']];
+  const official = [[protestForm,'Property Owner’s Notice of Protest (Form 50-132)'],[filingPortal,'Official filing portal'],[countyExemptions,'Homestead eligibility'],[countyProtests,'Protest instructions'],[taxOffice,'Official tax statement']];
   if (state.mode === 'live') official.unshift([state.parcel.recordUrl || countySearch,'County property details']);
   const sourceList = element('ul');
   for (const [url,label] of official) {
@@ -904,10 +1007,7 @@ function renderSummary() {
   }
   sources.append(sourceList);
   section.append(disclosure('Official records and filing',sources));
-  const feedback = element('div','','no-print');
-  feedback.setAttribute('role','status');
-  section.append(group(button('Print / Save PDF', () => window.print(), 'button'),
-    button('Copy summary', () => copyText(summaryText(),feedback)),button('Edit annual review',renderForm),button('Start over',backToLookup,'button tertiary')),feedback);
+  section.append(group(button('Back to property',renderRecord,'text-button'),button('Start over',backToLookup,'text-button')));
   results.replaceChildren(section);
   focusSection(section.querySelector('h1'));
 }

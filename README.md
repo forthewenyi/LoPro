@@ -4,6 +4,8 @@
 
 Enter a Travis County home address and ZIP in **Check my property**. A unique address match opens the review. If several parcels match, select the ID on the notice. The report highlights what the county figures support and the next fact to verify. Expand **County records and comparison details** to inspect the underlying values. **Other ways to start** opens manual entry, the notice year and a fictional example.
 
+Choose **Prepare my case** to create a draft packet with the county evidence, a Form 50-132 worksheet, a tailored evidence request, and the documents still needed. Print or copy the packet. Add the notice mailing date, printed deadline and hearing date to update the protest timeline. Dates without a notice are planning estimates under the ordinary annual protest rules. A filing confirmation comes from the appraisal district after submission. Private notes remain in the current browser session.
+
 ## Run the website
 
 The website uses HTML, CSS and browser JavaScript modules. It runs as static files without a build step. With Node.js and Python 3 installed, start the local server:
@@ -56,7 +58,7 @@ The public roll supplies deed dates and instrument references. Verified sale pri
 
 ## Supabase setup
 
-The live site reads two public catalogs from the LoPro Supabase project. One provides official county resources. The other supplies five 2026 taxing-unit rates and standard homestead exemptions for the savings calculator. Bundled copies keep the review usable if Supabase is unavailable. Address searches go directly to the county, and evidence notes remain in the current browser session.
+The live site reads the verified 261,573-row parcel evidence table, official county resources, and five 2026 taxing-unit rates from the LoPro Supabase project. The physical profiles are stored in its public reference bucket. Bundled copies of the resource and rate catalogs keep the review usable if those hosted reads fail. Address searches go directly to the county, and evidence notes remain in the current browser session.
 
 1. Run `npm run setup:supabase` from this repository on a machine with npm registry access. It installs the exact CLI dev dependency, initializes Supabase when necessary, and starts the Supabase plugin installer. Select Codex if the installer prompts for an agent. Commit the generated lockfile and Supabase configuration.
 2. For a new hosted project, run [sources.sql](supabase/schemas/sources.sql) and [austin_rates.sql](supabase/schemas/austin_rates.sql) in its SQL Editor. Both are already applied to the live LoPro project. Visitors have read-only access to the catalog fields through row-level security.
