@@ -7,8 +7,9 @@
   <meta name="description" content="Check your Travis County home against local appraisal records and see what evidence is worth reviewing.">
   <title>LoPro · Check your property appraisal</title>
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./styles.css?v=8">
-  <script type="module" src="./app.js?v=8"></script>
+  <link rel="stylesheet" href="./styles.css?v=9">
+  <link rel="stylesheet" href="./location.css">
+  <script type="module" src="./app.js?v=9"></script>
 </head>
 <body>
   <a class="skip-link" href="#workspace">Skip to property check</a>
@@ -55,6 +56,9 @@
   </main>
   <footer class="shell site-footer">
     <span>An independent tool for Travis County homeowners.</span>
+    <details><summary>Data and privacy</summary>
+      <p>LoPro searches Travis County GIS by house number and ZIP or parcel ID. It checks public appraisals on Supabase and sends the parcel boundary to Austin FloodPro. Sales files are read only in this tab. Saved drafts and attachments stay on this browser. Use a trusted device and keep your originals.</p>
+    </details>
     <details><summary>Official sources</summary>
       <div id="sources" class="source-links">
         <a href="https://traviscad.org/propertysearch" target="_blank" rel="noopener noreferrer">Property search ↗</a>

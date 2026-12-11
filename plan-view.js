@@ -33,6 +33,9 @@ function estimateFor(state, rates) {
   const basis = plan.fromNotice ? 'Uses your '+state.year+' notice values.' :
     plan.projected ? 'Assumes the '+roll.year+' market value stays flat.' : 'Uses the '+roll.year+' appraisal roll.';
   plan.note = notes[plan.basis];
+  if (plan.basis==='land' && state.pattern?.distinctGroups) {
+    plan.note = 'Only if TCAD lowers market value by '+difference+'. The lower-valued lots do not border the same park. Savings could be $0.';
+  }
   plan.explanation = basis+' Uses 2026 rates, '+(plan.homestead ? 'a standard homestead exemption' : 'no exemptions')+
     ', no tax ceilings and no new improvements.'+(plan.projected && plan.homestead && !plan.fromNotice ?
     ' The model caps net appraised value at 110% of the prior assessment.' : '')+
@@ -83,7 +86,7 @@ export function showPlan(target, state, rates, onAdjust) {
   const grid = element('div','','annual-grid');
   const savings = element('section','','annual-savings');
   const due = element('section','','annual-due');
-  savings.append(element('h2',(plan.year || state.year)+' · '+(plan.savings < 0 ? 'Estimated increase' : 'Possible annual savings'),'metric-label'),
+  savings.append(element('h2',(plan.year || state.year)+' · '+(plan.savings < 0 ? 'Estimated increase' : plan.basis === 'land' ? 'What-if savings' : 'Possible annual savings'),'metric-label'),
     element('p',plan.available ? amount(Math.abs(plan.savings)) : plan.loading ? 'Checking…' : 'Needs details','metric-value'),
     element('p',plan.available ? plan.note : plan.reason,'metric-note'));
   if (plan.available && plan.basis !== 'statement') {

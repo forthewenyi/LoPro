@@ -1,5 +1,5 @@
 import { supabasePublicConfig } from './supabase-public-config.js';
-import { peerAddresses } from './parcel.js?v=5';
+import { peerAddresses } from './parcel.js?v=6';
 
 // Only display a complete cohort. A list of just the cheaper parcels would
 // give a misleading impression of the evidence.
@@ -38,10 +38,12 @@ async function legacyPeers(row) {
   return (await response.json()).map(r => [r.property_id,r.land_value,r.market_value]);
 }
 
-export async function loadLotPeers(row, records) {
+export async function loadLotPeers(row, records, mapRequest) {
   if (!row?.peerCount || row.peerCount > 40) return [];
   if (row.sourceId === 'tcad_2026_supp_dec') records = await legacyPeers(row);
   const peers = verifyPeers(row,records);
+  const map = await mapRequest;
+  if (map && peers.every(p=>map.lots.has(p.id))) return peers.map(p=>({...p,address:map.lots.get(p.id).address}));
   const addresses = await peerAddresses(peers.map(p => p.id)).catch(() => new Map());
   return peers.map(p => ({...p,address:addresses.get(p.id) || ''}));
 }

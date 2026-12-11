@@ -1,6 +1,6 @@
 import { parseEntityCodes } from './tax-districts.js';
 
-const queryUrl = 'https://gis.traviscountytx.gov/server1/rest/services/Boundaries_and_Jurisdictions/TCAD/MapServer/0/query';
+export const queryUrl = 'https://gis.traviscountytx.gov/server1/rest/services/Boundaries_and_Jurisdictions/TCAD/MapServer/0/query';
 const districtSearch = 'https://traviscad.org/propertysearch';
 const fields = [
   'PROP_ID', 'situs_address', 'situs_num', 'situs_street_prefx', 'situs_street',
@@ -18,7 +18,7 @@ function clean(value) {
   return value == null ? '' : String(value).trim();
 }
 
-function normalizedAddress(raw) {
+export function normalizedAddress(raw) {
   return clean(raw).toUpperCase().replace(/[.']/g, '').replace(/[,]/g, ' ')
     .replace(/#/g, ' UNIT ').trim().split(/\s+/).map(word => abbreviations[word] || word).join(' ');
 }
@@ -34,7 +34,7 @@ function withoutPostalCode(value, zip) {
   return words.join(' ');
 }
 
-function addressAlternatives(address) {
+export function addressAlternatives(address) {
   const words = address.split(' ');
   const house = words.shift();
   const unitIndex = words.findIndex(word => word === 'UNIT' || word === 'BLDG');

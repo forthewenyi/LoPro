@@ -1,11 +1,16 @@
 import { element, link, button, group, amount, disclosure, download } from './ui.js?v=2';
 import { defaultYear, calendarFor } from './reminders.js';
-import { showPlan, planText } from './plan-view.js?v=2';
-import { loadLotPeers } from './lot-peers.js?v=2';
+import { showPlan, planText } from './plan-view.js?v=3';
+import { loadLotPeers } from './lot-peers.js?v=3';
+import { loadSubdivision, landPattern, locationFinding } from './geography.js';
+import { checkFlood } from './flood.js';
+import { showLocation } from './land-map.js';
+import { readAdjustment } from './land-adjustment.js';
+import { salesPanel, transferLeads } from './sales-view.js';
 import { readCountyRoll } from './county-roll.js';
 import * as store from './home-store.js';
 import { homeTools, evidenceFiles } from './home-view.js?v=2';
-import { searchParcels, findParcelById } from './parcel.js?v=5';
+import { searchParcels, findParcelById } from './parcel.js?v=6';
 import { parseAddressInput } from './address-input.js';
 import { assessReview, estimateTaxSavings } from './review.js';
 import { loadSources } from './sources.js';
@@ -158,6 +163,9 @@ async function refreshRecords(checkParcel) {
   const current = state;
   if (current.refreshing) return;
   current.refreshing = true;
+  current.mapping = true;
+  const mapRequest = loadSubdivision(current.parcel).catch(()=>null);
+  const overlay = mapRequest.then(map=>map ? checkFlood(map.home.rings) : null).catch(()=>null);
   current.warning = '';
   current.parcelWarning = '';
   refreshStatus();
@@ -184,7 +192,6 @@ async function refreshRecords(checkParcel) {
     (current.datedEvidence.status === 'verified' && data.datedEvidence.status === 'unavailable')
   );
   const failed = data.caseEvidence.status === 'unavailable' && data.datedEvidence.status === 'unavailable';
-  current.refreshing = false;
   if (saved && (failed || outdated || lostRecords || (data.warning && prior.year >= fresh.year))) {
     if (current.caseEvidence.status === 'loading') current.caseEvidence = {status:'unavailable',rows:[]};
     if (current.datedEvidence.status === 'loading') current.datedEvidence = {status:'unavailable'};
@@ -196,15 +203,44 @@ async function refreshRecords(checkParcel) {
     current.checkedAt = new Date().toISOString();
     persist(data);
   }
-  refreshStatus();
+  current.pattern = current.adjustment = current.geography = current.flood = null;
   updateDatedEvidence();
   const row = landRecord();
-  if (!row) return;
-  const peers = await loadLotPeers(row,current.caseEvidence.peers).catch(()=>[]);
-  if (current !== state || landRecord() !== row || !peers.length) return;
+  const peersRequest = row ? loadLotPeers(row,current.caseEvidence.peers,mapRequest).catch(()=>[]) : [];
+  const [map,peers] = await Promise.all([mapRequest,peersRequest]);
+  if (state !== current) return;
+  const adjustment = await readAdjustment(row,peers).catch(()=>null);
+  if (state !== current) return;
+  current.geography = map;
   current.lotPeers = peers;
-  const technical = results.querySelector('[data-technical-details]');
-  if (technical) technical.replaceChildren(technicalDetails());
+  current.pattern = landPattern(map,row,peers);
+  current.adjustment = adjustment;
+  current.mapping = false;
+  current.checkingFlood = Boolean(map);
+  updateDatedEvidence();
+  if (current.scrollToMap && current.stage==='record') {
+    results.querySelector('.land-review')?.scrollIntoView({block:'start',behavior:'instant'});
+    current.scrollToMap = false;
+  }
+  current.flood = await overlay;
+  if (state !== current) return;
+  current.refreshing = current.checkingFlood = false;
+  refreshStatus();
+  const floodNote = results.querySelector('.flood-check p');
+  if (floodNote) floodNote.textContent = current.flood?.summary || 'Map coverage is unconfirmed. Check the official map before drawing a conclusion.';
+}
+
+function locationSection() {
+  const wrapper = element('div');
+  wrapper.dataset.location = '';
+  displayLocation(wrapper);
+  return wrapper;
+}
+
+function displayLocation(wrapper) {
+  if (state.mode !== 'live') return;
+  showLocation(wrapper,state);
+  if (!state.mapping) wrapper.append(salesPanel(state));
 }
 
 async function startParcel(parcel, mode, taxYear, recheck = false) {
@@ -214,7 +250,7 @@ async function startParcel(parcel, mode, taxYear, recheck = false) {
   const snapshot = saved ? await store.loadYear(parcel.id,taxYear).catch(()=>null) : null;
   if (generation !== ticket) return;
   state = {
-    mode, year: taxYear, parcel, inputs: newInput(taxYear, mode === 'demo'),
+    mode, mapping:mode==='live', scrollToMap:mode==='live' && openMap, year: taxYear, parcel, inputs: newInput(taxYear, mode === 'demo'),
     statement: null, stage: 'record', savings: newScenario(taxYear, mode === 'demo'),
     saved, savedYears: home?.years || [], lotPeers:[], checkedAt:snapshot?.checkedAt,
     ...snapshot?.draft,
@@ -222,6 +258,7 @@ async function startParcel(parcel, mode, taxYear, recheck = false) {
       snapshot.datedEvidence : {status:'loading'},
     caseEvidence:snapshot?.caseEvidence || {status:'loading',rows:[]},
   };
+  openMap = false;
   if (mode !== 'demo') year.value = taxYear;
   renderRecord();
   if (mode === 'live') {
@@ -428,6 +465,8 @@ function annualPlan() {
 
 function updateDatedEvidence() {
   refreshPlan();
+  const location = results.querySelector('[data-location]');
+  if (location) displayLocation(location);
   const technical = results.querySelector('[data-technical-details]');
   if (technical) technical.replaceChildren(technicalDetails());
   const report = results.querySelector('[data-property-report]');
@@ -479,6 +518,17 @@ function propertyReport() {
         next = 'Check the living area and condition on your property record against your own floor plan and photos.';
       }
     }
+    if (state.adjustment) {
+      const {label, factor, name} = state.adjustment;
+      title = factor > 1 ? 'What supports the '+label+' premium?' : 'TCAD lowered the land value for '+name.toLowerCase();
+      next = 'Check whether TCAD still applies this adjustment for '+state.year+'. ' +
+        (factor < 1 ? 'Verify that the reduction reflects the actual conditions on your lot.' :
+          'Ask for sales of similar homes with and without '+(name === 'Greenbelt' ? 'greenbelt frontage' : 'this feature')+
+          '. Document January 1 conditions such as blocked views, limited access or drainage problems if they affect your lot.');
+      action = 'Contact the appraisal district ↗';
+    } else if (state.pattern?.distinctGroups) {
+      next = 'Every cheaper lot differs in park adjacency. Ask TCAD whether it applied a location adjustment and which sales support it.';
+    }
     if (row.homesteadApplied === true) record.push('The ' + row.year + ' roll shows a residence homestead exemption on this property.');
     else if (row.homesteadApplied === false) record.push('The ' + row.year + ' roll shows no residence homestead exemption. Check your eligibility and application history.');
   } else if (isLive) {
@@ -490,7 +540,7 @@ function propertyReport() {
     if (comparables.length) {
       appraisals.push('For the entire home, your ' + dated.year + ' appraisal is ' + amount(dated.subject.appraised) + '. ' + comparisonFinding(dated));
       const values = comparables.map(home => home.appraised).filter(Number.isFinite);
-      if (!row?.peerCount && values.length >= 2 && Number.isFinite(dated.subject.appraised)) {
+      if (!row?.peerCount && !state.adjustment && values.length >= 2 && Number.isFinite(dated.subject.appraised)) {
         title = dated.subject.appraised > Math.max(...values) ? 'Your appraisal is above the similar homes we found' :
           dated.subject.appraised < Math.min(...values) ? 'Your appraisal is below the similar homes we found' : 'Your appraisal falls within the range of similar homes';
       }
@@ -542,10 +592,10 @@ function showReport(target) {
   const report = propertyReport();
   const row = landRecord();
   const next = element('section','','next-step');
-  const finding = row?.lowerCount ? row.lowerCount+' of '+row.peerCount+
+  const finding = state.adjustment ? report.title : row?.lowerCount ? row.lowerCount+' of '+row.peerCount+
     (row.peerCount === 1 ? ' matching lot is' : row.lowerCount === 1 ? ' matching lots is' : ' matching lots are')+' valued lower' : report.title;
   next.append(element('h2',finding));
-  if (row?.lowerCount) {
+  if (row?.lowerCount && !state.adjustment) {
     next.append(element('p','Your '+row.year+' land value is '+amount(row.landValue)+
       (row.landValue === row.medianLandValue ? ', the median for matching lots.' : '. The median for matching lots is '+amount(row.medianLandValue)+'.'),'roll-brief'));
   }
@@ -667,7 +717,10 @@ function casePaperwork() {
   if (land?.lowerCount > 0) questions.push('In the '+land.year+' roll, '+land.lowerCount+(land.lowerCount === 1 ? ' other matching lot has' : ' other matching lots have')+
     ' a lower land value than mine. Please provide the land schedule and explain any location, access or frontage adjustments for these lots.');
   else if (dated.status === 'verified') questions.push('Please provide the measurements and features used for the recorded '+areaLabel(dated.subject.area)+' of living area.');
-  if (i.issue === 'market') questions.push('Please include the sale dates, verified closing prices and adjustments for the sales relied on.');
+  if (state.adjustment) questions.push('The 2026 roll shows a '+state.adjustment.label+
+    (state.adjustment.factor>1?' premium':' reduction')+'. Does it apply for '+state.year+'? Please identify the site condition, how it was measured and the paired sales supporting that percentage.');
+  else if (state.pattern?.parkId) questions.push('Please explain whether the boundary with park parcel '+state.pattern.parkId+' affects the land value and provide the supporting sales.');
+  if (state.mode === 'live' || i.issue === 'market') questions.push('Please include the sales considered and a reasonable number of relevant comparable sales with closing dates, prices and adjustments.');
   return {fields,missing,request:questions.join(' ')};
 }
 
@@ -731,7 +784,7 @@ function renderRecord() {
   feedback.setAttribute('role','status');
   card.append(header,freshness,annualPlan());
   if (state.saved) card.append(evidenceFiles(state));
-  card.append(reportSection(),optional,timelineSection());
+  card.append(reportSection(),locationSection(),optional,timelineSection());
   if (state.mode === 'demo' || estimateTaxSavings(state.savings).available) {
     card.append(disclosure(state.mode === 'demo' ? 'Sample statement-based savings' : 'Statement-based savings',savingsPanel(state.savings)));
   }
@@ -1026,6 +1079,14 @@ function summaryText() {
     lines.push('Land comparison source: '+land.sourceUrl);
     for (const p of state.lotPeers) lines.push(['Property '+p.id,p.address,'Land '+amount(p.land),'Market '+amount(p.market)].filter(Boolean).join(' · '));
   }
+  if (state.adjustment) lines.push(state.adjustment.description,'Source: https://traviscad.org/publicinformation/');
+  if (state.pattern) lines.push(locationFinding(state.pattern,state.adjustment));
+  if (state.flood) lines.push(state.flood.summary,state.flood.url);
+  if (state.geography) {
+    const deeds = transferLeads(state.geography,state.year);
+    if (deeds.length) lines.push('Recent subdivision deeds to verify. No closing prices are supplied by this source.',
+      ...deeds.slice(0,5).map(p=>[p.address,p.date,p.deed].join(' · ')));
+  }
   if (!estimate.available) lines.push(...planText(state,hostedDistricts));
   if (state.mode === 'live') {
     const dated = state.datedEvidence;
@@ -1095,7 +1156,7 @@ function renderSummary() {
   freshness.dataset.freshness = '';
   section.append(cover,freshness,annualPlan(),worksheetSection());
   if (state.saved) section.append(evidenceFiles(state));
-  section.append(timelineSection(),reportSection());
+  section.append(timelineSection(),reportSection(),locationSection());
   const detailsBody = element('div');
   detailsBody.dataset.technicalDetails = '';
   detailsBody.append(technicalDetails());
@@ -1198,7 +1259,8 @@ updateSeason();
 
 // Resolve a public ID with county GIS. Fragments are excluded from the HTTP request.
 // Visiting a link never opts the visitor into local persistence.
-const linkedId = /^#property=([1-9]\d{0,11})$/.exec(location.hash)?.[1];
+const linkedId = /^#property=([1-9]\d{0,11})(?:&view=map)?$/.exec(location.hash)?.[1];
+let openMap = Boolean(linkedId && location.hash.endsWith('&view=map'));
 if (linkedId) {
   history.replaceState(null,'',location.pathname+location.search);
   address.value = linkedId;

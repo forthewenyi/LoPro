@@ -11,7 +11,7 @@ Enter a Travis County street address and ZIP or the numeric property ID from you
 
 ### Privacy and background updates
 
-Saving is optional. Private drafts and files stay on this browser and are never written to the public Supabase dataset. Any page on the same site origin can access IndexedDB. Use only a trusted device and site, keep original documents, and expect data loss if the browser clears storage. The feature does not provide encryption, account sync or backup. Address searches query county GIS by house number and ZIP. Public parcel IDs and cohort codes are used to look up records. Calendar files omit identifying details.
+Saving is optional. Private drafts and files stay on this browser and are never written to the public Supabase dataset. Any page on the same site origin can access IndexedDB. Use only a trusted device and site, keep original documents, and expect data loss if the browser clears storage. The feature does not provide encryption, account sync or backup. Address searches query county GIS by house number and ZIP. Public parcel IDs and cohort codes are used to look up records. LoPro sends the public parcel outline to the City of Austin for a floodplain check. The browser reads the closed-sales CSV in memory. Changing views, refreshing or clearing results discards the search. Calendar files omit identifying details.
 
 The [weekly background refresh](docs/roll-refresh.md) can publish new, validated public TCAD supplements to Supabase Storage without LoPro being open. It requires GitHub Actions and a server-side repository secret. The site uses the original December 2026 release until the first publication. A supplemental roll can lag the spring notice, so enter your actual notice even when weekly refreshes are active. The county map has no tax year. Its values are never silently treated as a new notice.
 
@@ -54,9 +54,28 @@ python3 -m unittest discover -s test -p 'test_*.py'
 1. Run the parcel evidence schema in the hosted SQL Editor, then import `parcel_evidence.csv` into `public.parcel_evidence` using Table Editor. The 2026 release is 27.9 MB. Check for 261,573 distinct 2026 parcel IDs, then test an anonymous read by parcel ID and year. The table is available to the website once this public read succeeds. [Parcel evidence schema](supabase/schemas/parcel_evidence.sql)
 2. Upload the 256 profile files, `00.json` through `ff.json`, to the `2026/` folder of the public Storage bucket `county-evidence`. The browser locates records by numeric property ID modulo 256 and joins peers by ID. Verify a public object read and a property match after publication. Restrict writes to project administrators.
 
+### Land adjustments and maps
+
+The interactive map compares complete groups of 1–40 qualifying peers. It uses [Travis County GIS](https://gis.traviscountytx.gov/server1/rest/services/Boundaries_and_Jurisdictions/TCAD/MapServer/0) for current subdivision shapes, deed leads and addresses. The overlay requires unique, complete geometry for at most 500 subdivision parcels. It checks whether two parcels share an identical edge with a non-A1 parcel explicitly labeled “(PARK)” in its legal description. A shared corner does not count. Inconsistent digitization can hide shared edges. Distances use approximate parcel centers. Neither a boundary nor a price difference proves a valuation error, a legal right of access or a view.
+
+[Austin FloodPro](https://maps.austintexas.gov/FloodPro/) checks the parcel polygon against the effective study areas and the FEMA and City of Austin floodplains. LoPro reports no overlap only with confirmed coverage by both models. Check actual conditions, easements and building placement separately.
+
+The [December 2026 TCAD Supplemental Special Export](https://traviscad.org/publicinformation/) is an independent source for named land adjustments. The static index covers 11,009 eligible parcels with a single confirmed percentage adjustment for Greenbelt, Lake View, Terrain, Creek or Detention Pond. The importer validates the hashes of both source files, eligible IDs, rounded areas, methods, land values, segment reference and percentage. Only the parcel ID, land value, multiplier and an approved label are published. A missing entry means unknown. The browser requires the matching roll edition and land value. The weekly job does not refresh this separate index. A new edition requires another checked import.
+
+To reproduce the index, download the December 1, 2026 special ZIP using the link in the import script. Use the matching CSV from the roll instructions above.
+
+```sh
+python3 scripts/import_land_adjustments.py /path/to/special.zip /tmp/lopro-2026/parcel_evidence.csv /tmp/land-adjustments-2026.json
+cmp data/land-adjustments-2026.json /tmp/land-adjustments-2026.json
+```
+
 ### Verified sales
 
 The public roll supplies deed dates and instrument references. Verified sale prices require a separate source. An instrument number can lead to a recorded deed in the county clerk’s search. A dated closing statement, an authorized sold-comparable report, or a case-specific TCAD evidence packet can establish a usable sale price and date when documented. After filing a protest, an owner can access TCAD’s evidence in the district portal with the credentials on the notice. Confirm the price, date, property and sale terms before comparing it with a January 1 appraisal. [Travis County deed records](https://travis.tx.publicsearch.us/) · [TCAD evidence packet FAQ](https://traviscad.org/faqs) · [Official portal instructions](https://traviscad.org/wp-content/uploads/Review-TCADs-Evidence.pdf)
+
+**Search a closed-sales CSV** accepts up to 5 MB. Download a blank CSV in LoPro. Supply Address, CloseDate, ClosePrice, LivingArea, YearBuilt and a source for each row or the whole file. Include latitude and longitude outside the subdivision. A matching street and ZIP can locate a unique subdivision address locally. The screen checks within one mile, ±15% living area and ±10 years of construction, within six calendar months of January 1. Optionally extend the start date to January 1 of the preceding year. These are search preferences. Verify sale terms, timing, condition and location before relying on any price. The tool cannot verify imported data independently.
+
+An MLS integration requires licensed access and permission for the intended use. See [Unlock MLS data licensing](https://www.unlockmls.com/data-licensing). Keep private sales, case evidence and service credentials out of public files and Supabase reference tables. Imported sales are excluded from saved drafts, printed packets and text exports.
 
 ## How to read the savings estimate
 
